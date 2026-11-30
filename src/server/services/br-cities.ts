@@ -7,6 +7,12 @@ import raw from "../data/br-municipios.json";
 export type Municipality = { ibge: string; name: string; uf: string; lat: number; lng: number };
 const MUNIS: Municipality[] = (raw as unknown as [string, string, string, number, number][]).map(([ibge, name, uf, lat, lng]) => ({ ibge, name, uf, lat, lng }));
 
+/**
+ * Estados aceitos no cadastro de fornecedores. Fase inicial: só o estado do Rio de Janeiro
+ * (92 municípios). Para abrir outro estado, acrescente a UF aqui — é decisão de praça (CLAUDE.md §8).
+ */
+export const PROVIDER_UFS = ["RJ"];
+
 export const UFS = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"];
 
 export const normPlace = (s: string) =>
@@ -23,7 +29,9 @@ for (const m of MUNIS) {
   BY_NAME.set(k, [...(BY_NAME.get(k) ?? []), m]);
 }
 
-export const muniLabel = (m: Pick<Municipality, "name" | "uf">) => `${m.name} - ${m.uf}`;
+/** Com um único estado aceito, basta o nome ("Niterói"); com vários, "Niterói - RJ". */
+export const muniLabel = (m: Pick<Municipality, "name" | "uf">, ufs: string[] = PROVIDER_UFS) =>
+  ufs.length === 1 && ufs[0] === m.uf ? m.name : `${m.name} - ${m.uf}`;
 
 /** Separa "Niterói - RJ", "Niterói/RJ", "Niterói, RJ", "Niterói (RJ)" ou só "Niterói". */
 export function parseCityInput(input: string): { name: string; uf: string | null } {
@@ -33,21 +41,27 @@ export function parseCityInput(input: string): { name: string; uf: string | null
   return { name: s, uf: null };
 }
 
-export function findMunicipality(input: string): { ok: true; muni: Municipality } | { ok: false; reason: "not_found" | "ambiguous"; options?: Municipality[] } {
+export function findMunicipality(
+  input: string,
+  ufs: string[] = PROVIDER_UFS,
+): { ok: true; muni: Municipality } | { ok: false; reason: "not_found" | "ambiguous" | "other_state"; options?: Municipality[] } {
   const { name, uf } = parseCityInput(input);
   const all = BY_NAME.get(normPlace(name)) ?? [];
-  const hits = uf ? all.filter((m) => m.uf === uf) : all;
+  const byUf = uf ? all.filter((m) => m.uf === uf) : all;
+  const hits = byUf.filter((m) => ufs.includes(m.uf));
   if (hits.length === 1) return { ok: true, muni: hits[0] };
   if (hits.length > 1) return { ok: false, reason: "ambiguous", options: hits };
+  // existe no Brasil, mas fora dos estados atendidos
+  if (byUf.length) return { ok: false, reason: "other_state", options: byUf };
   return { ok: false, reason: "not_found" };
 }
 
-/** Sugestões para o campo de cidade (começa com > contém; RJ primeiro por ser a praça piloto). */
-export function searchMunicipalities(q: string, limit = 8): Municipality[] {
+/** Sugestões para o campo de cidade (começa com > contém), só nos estados aceitos. */
+export function searchMunicipalities(q: string, limit = 8, ufs: string[] = PROVIDER_UFS): Municipality[] {
   const { name, uf } = parseCityInput(q);
   const n = normPlace(name);
   if (n.length < 2) return [];
-  const pool = uf ? MUNIS.filter((m) => m.uf === uf) : MUNIS;
+  const pool = MUNIS.filter((m) => ufs.includes(m.uf) && (!uf || m.uf === uf));
   const scored: { m: Municipality; s: number }[] = [];
   for (const m of pool) {
     const k = normPlace(m.name);

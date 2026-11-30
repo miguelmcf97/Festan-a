@@ -1,34 +1,33 @@
-// Bairro e cidade livres no cadastro do fornecedor (30/11/2026)
+// Bairro e município livres no cadastro do fornecedor — estado do Rio de Janeiro (30/11/2026)
 import { describe, expect, it } from "vitest";
-import { findMunicipality, parseCityInput, searchMunicipalities, tidyNeighborhood } from "@/server/services/br-cities";
+import { findMunicipality, muniLabel, parseCityInput, searchMunicipalities, tidyNeighborhood } from "@/server/services/br-cities";
 
-describe("cidade digitada", () => {
-  it("entende os formatos comuns de cidade + UF", () => {
+describe("município digitado", () => {
+  it("entende o nome com ou sem a UF", () => {
     expect(parseCityInput("Niterói - RJ")).toEqual({ name: "Niterói", uf: "RJ" });
-    expect(parseCityInput("Campinas/SP")).toEqual({ name: "Campinas", uf: "SP" });
-    expect(parseCityInput("Belo Horizonte, mg")).toEqual({ name: "Belo Horizonte", uf: "MG" });
-    expect(parseCityInput("Recife (PE)")).toEqual({ name: "Recife", uf: "PE" });
+    expect(parseCityInput("Petrópolis/rj")).toEqual({ name: "Petrópolis", uf: "RJ" });
     expect(parseCityInput("Duque de Caxias")).toEqual({ name: "Duque de Caxias", uf: null });
   });
-  it("encontra qualquer município do Brasil, com ou sem acento", () => {
+  it("aceita qualquer município do RJ, com ou sem acento", () => {
     const r = findMunicipality("niteroi");
     expect(r.ok && r.muni).toMatchObject({ name: "Niterói", uf: "RJ", ibge: "3303302" });
-    const m = findMunicipality("Chapecó - SC");
-    expect(m.ok && m.muni.name).toBe("Chapecó");
+    expect(findMunicipality("Cabo Frio - RJ").ok).toBe(true);
+    expect(findMunicipality("São João da Barra").ok).toBe(true);
   });
-  it("pede o estado quando o nome existe em mais de um", () => {
-    const r = findMunicipality("Bom Jesus");
-    expect(r.ok).toBe(false);
-    expect(!r.ok && r.reason).toBe("ambiguous");
-    expect(findMunicipality("Bom Jesus - PI").ok).toBe(true);
+  it("recusa municípios de outros estados (fase inicial: só RJ)", () => {
+    expect(findMunicipality("Chapecó - SC")).toMatchObject({ ok: false, reason: "other_state" });
+    expect(findMunicipality("Campinas")).toMatchObject({ ok: false, reason: "other_state" });
+    // "Bom Jesus" existe em outros estados; no RJ o município é "Bom Jesus do Itabapoana"
+    expect(findMunicipality("Bom Jesus")).toMatchObject({ ok: false, reason: "other_state" });
   });
-  it("recusa cidade inexistente", () => {
-    expect(findMunicipality("Cidade Inventada - RJ")).toEqual({ ok: false, reason: "not_found" });
+  it("recusa município inexistente", () => {
+    expect(findMunicipality("Cidade Inventada")).toEqual({ ok: false, reason: "not_found" });
   });
-  it("sugere municípios enquanto se digita, RJ primeiro", () => {
-    const s = searchMunicipalities("sao gon").map((m) => `${m.name} - ${m.uf}`);
-    expect(s[0]).toBe("São Gonçalo - RJ");
-    expect(searchMunicipalities("rio de jan")[0]).toMatchObject({ name: "Rio de Janeiro", uf: "RJ" });
+  it("sugere só municípios do RJ, sem a sigla", () => {
+    const s = searchMunicipalities("sao").map((m) => muniLabel(m));
+    expect(s).toContain("São Gonçalo");
+    expect(searchMunicipalities("sao", 100).every((m) => m.uf === "RJ")).toBe(true);
+    expect(searchMunicipalities("campinas")).toEqual([]);
   });
 });
 

@@ -8,8 +8,8 @@ import { findMunicipality, muniLabel, normPlace, tidyNeighborhood, type Municipa
 export { findMunicipality, muniLabel, normPlace, searchMunicipalities } from "./br-cities";
 
 /**
- * Bairro e cidade digitados livremente pelo fornecedor (qualquer lugar do Brasil).
- * - A cidade é conferida contra os 5.570 municípios do IBGE (com UF), que dão as coordenadas do centro.
+ * Bairro e município digitados livremente pelo fornecedor, dentro dos estados aceitos (PROVIDER_UFS — hoje só o RJ).
+ * - O município é conferido na base do IBGE, que dá as coordenadas do centro.
  * - O bairro é livre. Se coincidir com um bairro da lista de referência da praça, reaproveitamos esse local
  *   (mantém a busca por bairro do cliente funcionando); senão, tentamos localizar o bairro
  *   (OpenStreetMap/Nominatim) e, se não der, usamos o centro do município.
@@ -45,14 +45,16 @@ export type ResolvedLocation = { ok: true; id: string; label: string } | { ok: f
 export async function resolveProviderLocation(input: { neighborhood?: string | null; city?: string | null }): Promise<ResolvedLocation> {
   const cityIn = (input.city ?? "").trim();
   const nbIn = (input.neighborhood ?? "").trim().replace(/\s+/g, " ");
-  if (!cityIn) return { ok: false, field: "city", error: ["Informe a cidade", "Enter the city"] };
+  if (!cityIn) return { ok: false, field: "city", error: ["Informe o município", "Enter the municipality"] };
   const found = findMunicipality(cityIn);
   if (!found.ok) {
+    if (found.reason === "other_state")
+      return { ok: false, field: "city", error: ["Por enquanto, aceitamos fornecedores apenas no estado do Rio de Janeiro. Informe um município do RJ.", "For now we only accept vendors in the state of Rio de Janeiro. Enter a municipality in RJ."] };
     if (found.reason === "ambiguous") {
-      const ex = found.options!.slice(0, 3).map(muniLabel).join(", ");
+      const ex = found.options!.slice(0, 3).map((o) => muniLabel(o)).join(", ");
       return { ok: false, field: "city", error: [`Há mais de uma cidade com esse nome. Informe o estado, ex.: ${ex}`, `There is more than one city with this name. Add the state, e.g. ${ex}`] };
     }
-    return { ok: false, field: "city", error: [`Não encontramos a cidade “${cityIn}”. Confira a grafia e escolha uma das sugestões (ex.: Niterói - RJ)`, `We could not find the city “${cityIn}”. Check the spelling and pick a suggestion (e.g. Niterói - RJ)`] };
+    return { ok: false, field: "city", error: [`Não encontramos o município “${cityIn}” no estado do Rio de Janeiro. Confira a grafia e escolha uma das sugestões (ex.: Niterói)`, `We could not find the municipality “${cityIn}” in the state of Rio de Janeiro. Check the spelling and pick a suggestion (e.g. Niterói)`] };
   }
   const m = found.muni;
   if (nbIn.length < 2 || nbIn.length > 60) return { ok: false, field: "neighborhood", error: ["Informe o bairro (ex.: Centro)", "Enter the neighborhood (e.g. Centro)"] };
@@ -64,13 +66,13 @@ export async function resolveProviderLocation(input: { neighborhood?: string | n
     .where(and(eq(locations.curated, true), eq(locations.state, m.uf)));
   const sameCity = curated.filter((l) => normPlace(l.city) === normPlace(m.name));
   const hit = sameCity.find((l) => normPlace(l.name) === normPlace(nbIn));
-  if (hit) return { ok: true, id: hit.id, label: `${hit.name} — ${m.name}/${m.uf}` };
+  if (hit) return { ok: true, id: hit.id, label: `${hit.name} — ${muniLabel(m)}` };
 
   // 2) Local já criado por outro fornecedor
   const name = tidyNeighborhood(nbIn);
   const slug = slugify(`${name} ${m.name} ${m.uf}`);
   const existing = await db.query.locations.findFirst({ where: eq(locations.slug, slug), columns: { id: true } });
-  if (existing) return { ok: true, id: existing.id, label: `${name} — ${m.name}/${m.uf}` };
+  if (existing) return { ok: true, id: existing.id, label: `${name} — ${muniLabel(m)}` };
 
   // 3) Novo local: coordenadas do bairro, ou o centro do município
   const geo = await geocodeNeighborhood(name, m);
@@ -79,12 +81,12 @@ export async function resolveProviderLocation(input: { neighborhood?: string | n
     .values({ name, city: m.name, state: m.uf, slug, lat: geo?.lat ?? m.lat, lng: geo?.lng ?? m.lng, curated: false, ibgeCode: m.ibge, precision: geo ? "NEIGHBORHOOD" : "CITY", active: true })
     .onConflictDoNothing({ target: locations.slug });
   const row = await db.query.locations.findFirst({ where: eq(locations.slug, slug), columns: { id: true } });
-  return { ok: true, id: row!.id, label: `${name} — ${m.name}/${m.uf}` };
+  return { ok: true, id: row!.id, label: `${name} — ${muniLabel(m)}` };
 }
 
 /** Valores para preencher os campos a partir de um local salvo. */
 export function locationToInputs(l: { name: string; city: string; state: string } | null | undefined): { neighborhood: string; city: string } {
   if (!l) return { neighborhood: "", city: "" };
   // Na lista de referência, municípios sem bairro aparecem com o próprio nome da cidade (ex.: "Maricá")
-  return { neighborhood: l.name === l.city ? "Centro" : l.name, city: `${l.city} - ${l.state}` };
+  return { neighborhood: l.name === l.city ? "Centro" : l.name, city: muniLabel({ name: l.city, uf: l.state }) };
 }

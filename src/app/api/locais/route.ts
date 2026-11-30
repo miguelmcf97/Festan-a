@@ -11,7 +11,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const headers = { "Cache-Control": "public, max-age=3600" };
   const q = url.searchParams.get("cidade");
-  if (q != null) return NextResponse.json({ cidades: searchMunicipalities(q.slice(0, 60)).map(muniLabel) }, { headers });
+  if (q != null) return NextResponse.json({ cidades: searchMunicipalities(q.slice(0, 60)).map((m) => muniLabel(m)) }, { headers });
   const c = url.searchParams.get("bairros");
   if (c != null) {
     const found = findMunicipality(c.slice(0, 80));

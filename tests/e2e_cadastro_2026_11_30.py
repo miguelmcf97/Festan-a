@@ -29,7 +29,7 @@ def signup(page, *, email, trade, city, hood, doc, photos=2, with_doc=True):
     page.fill("#tn", trade); page.fill("#dc", doc)
     page.fill("#ds", "Fazemos decoração completa para festas infantis e casamentos, com montagem e desmontagem.")
     page.check("input[name=categoryId] >> nth=0")
-    page.get_by_label("Cidade", exact=True).fill(city); page.get_by_label("Bairro", exact=True).fill(hood)
+    page.get_by_label("Município (RJ)", exact=True).fill(city); page.get_by_label("Bairro", exact=True).fill(hood)
     if photos:
         page.set_input_files("#signup-photos", files=[{"name": f"f{i}.png", "mimeType": "image/png", "buffer": png((200, 40 * i, 80))} for i in range(photos)])
     if with_doc:
@@ -51,43 +51,43 @@ with sync_playwright() as p:
         assert page.input_value(sel) == val, sel
     assert page.input_value("#ds").startswith("Fazemos decoração")
     assert page.is_checked("input[name=categoryId] >> nth=0") and page.is_checked("input[name=consent]")
-    assert page.get_by_label("Cidade", exact=True).input_value() == "Cidade Inventada - RJ"
+    assert page.get_by_label("Município (RJ)", exact=True).input_value() == "Cidade Inventada - RJ"
     assert page.locator("img[alt^='Foto 1 escolhida']").count() == 1 and page.get_by_text("cartao-cnpj.pdf").count() == 1
     ok("cadastro com erro mantém todos os dados, fotos e documento escolhidos")
     page.fill("#dc", cnpj()); page.get_by_role("button", name="Enviar cadastro para análise").click()
-    page.wait_for_selector("text=Não encontramos a cidade")
+    page.wait_for_selector("text=Não encontramos o município")
     assert page.input_value("#tn") == "Ateliê Flor de Lis"; ok("cidade inexistente é recusada com explicação, sem perder dados")
     page.screenshot(path=f"{S}/cad-01-erro.png", full_page=True)
 
     # ── 2) cidade com sugestões de todo o Brasil; bairro livre ──
-    city = page.get_by_label("Cidade", exact=True); city.fill(""); city.type("niter", delay=30)
-    page.wait_for_function("() => [...document.querySelectorAll('datalist option')].some(o => o.value === 'Niterói - RJ')", timeout=5000)
-    ok("sugestão de município enquanto digita ('niter' → Niterói - RJ)")
-    city.fill("Niterói - RJ"); page.get_by_label("Bairro", exact=True).fill("icaraí")
+    city = page.get_by_label("Município (RJ)", exact=True); city.fill(""); city.type("niter", delay=30)
+    page.wait_for_function("() => [...document.querySelectorAll('datalist option')].some(o => o.value === 'Niterói')", timeout=5000)
+    ok("sugestão de município do RJ enquanto digita ('niter' → Niterói)")
+    city.fill("Niterói"); page.get_by_label("Bairro", exact=True).fill("icaraí")
     page.get_by_role("button", name="Enviar cadastro para análise").click()
     page.wait_for_url(f"{B}/fornecedor", timeout=30000)
     page.goto(f"{B}/fornecedor/perfil")
-    assert page.get_by_label("Cidade", exact=True).input_value() == "Niterói - RJ" and page.get_by_label("Bairro", exact=True).input_value() == "Icaraí"
+    assert page.get_by_label("Município (RJ)", exact=True).input_value() == "Niterói" and page.get_by_label("Bairro", exact=True).input_value() == "Icaraí"
     assert page.locator("img[src^='/api/midia/']").count() == 2 and page.get_by_text("cartao-cnpj.pdf").count() == 1
-    ok("cadastro concluído: 2 fotos + documento enviados; bairro da lista de referência reaproveitado (Icaraí, Niterói - RJ)")
+    ok("cadastro concluído: 2 fotos + documento enviados; bairro da lista de referência reaproveitado (Icaraí, Niterói)")
     page.screenshot(path=f"{S}/cad-02-perfil.png", full_page=True)
 
     # ── 3) perfil: erro de cidade não apaga as edições ──
-    page.fill("#tn", "Ateliê Flor de Lis Festas"); page.get_by_label("Cidade", exact=True).fill("Xyzlândia")
-    page.get_by_role("button", name="Salvar perfil").click(); page.wait_for_selector("text=Não encontramos a cidade")
-    assert page.input_value("#tn") == "Ateliê Flor de Lis Festas" and page.get_by_label("Cidade", exact=True).input_value() == "Xyzlândia"
+    page.fill("#tn", "Ateliê Flor de Lis Festas"); page.get_by_label("Município (RJ)", exact=True).fill("Xyzlândia")
+    page.get_by_role("button", name="Salvar perfil").click(); page.wait_for_selector("text=Não encontramos o município")
+    assert page.input_value("#tn") == "Ateliê Flor de Lis Festas" and page.get_by_label("Município (RJ)", exact=True).input_value() == "Xyzlândia"
     ok("perfil com erro mantém as edições")
-    page.get_by_label("Cidade", exact=True).fill("Bom Jesus"); page.get_by_role("button", name="Salvar perfil").click()
-    page.wait_for_selector("text=Há mais de uma cidade com esse nome"); ok("cidade homônima pede o estado")
-    page.get_by_label("Cidade", exact=True).fill("Chapecó - SC"); page.get_by_label("Bairro", exact=True).fill("efapi")
+    page.get_by_label("Município (RJ)", exact=True).fill("Chapecó - SC"); page.get_by_role("button", name="Salvar perfil").click()
+    page.wait_for_selector("text=apenas no estado do Rio de Janeiro"); ok("município de outro estado é recusado com explicação")
+    page.get_by_label("Município (RJ)", exact=True).fill("Petrópolis"); page.get_by_label("Bairro", exact=True).fill("itaipava")
     page.get_by_role("button", name="Salvar perfil").click(); page.wait_for_selector("text=Perfil atualizado")
-    assert page.get_by_label("Cidade", exact=True).input_value() == "Chapecó - SC" and page.get_by_label("Bairro", exact=True).input_value() == "Efapi"
-    ok("qualquer cidade do Brasil e bairro livre (Efapi, Chapecó - SC)")
+    assert page.get_by_label("Município (RJ)", exact=True).input_value() == "Petrópolis" and page.get_by_label("Bairro", exact=True).input_value() == "Itaipava"
+    ok("qualquer município do RJ e bairro livre (Itaipava, Petrópolis)")
     ctx.close()
 
     # ── 4) lista do cliente continua sendo a da praça ──
     ctx, page = fresh(); page.goto(f"{B}/fornecedores")
-    assert page.locator("#f-loc option", has_text="Chapecó").count() == 0; ok("bairros digitados por fornecedores não poluem o filtro do cliente")
+    assert page.locator("#f-loc option", has_text="Itaipava").count() == 0; ok("bairros digitados por fornecedores não poluem o filtro do cliente")
     # ── 5) cadastro de cliente também não perde dados ──
     page.goto(f"{B}/cadastrar"); page.fill("input[name=name]", "Cliente Repetido"); page.fill("input[name=email]", "cliente@planfest.demo"); page.fill("input[name=password]", "outra-senha-123")
     page.locator("input[type=checkbox]").first.check(); page.locator("button[type=submit]").click()

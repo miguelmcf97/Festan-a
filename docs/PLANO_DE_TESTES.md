@@ -100,5 +100,5 @@ Cada nova versão de prompt (`PROMPT_VERSION`) roda o conjunto inteiro antes de 
 
 ## Cadastro do fornecedor — 30/11/2026
 
-- Unitários: `tests/locations.test.ts` (cidade + UF, homônimos, cidade inexistente, sugestões, bairro).
-- E2E: `GEOCODER=off python3 tests/e2e_cadastro_2026_11_30.py` (servidor + seed): erro no cadastro mantém dados, fotos e documento; cidade inexistente/homônima; sugestões de município; cadastro com 2 fotos + documento; perfil com erro mantém edições; cidade fora do RJ (Chapecó - SC); filtro do cliente sem locais digitados; cadastro de cliente com erro mantém dados.
+- Unitários: `tests/locations.test.ts` (município do RJ com/sem UF, outros estados recusados, município inexistente, sugestões só do RJ, bairro).
+- E2E: `GEOCODER=off python3 tests/e2e_cadastro_2026_11_30.py` (servidor + seed): erro no cadastro mantém dados, fotos e documento; município inexistente; sugestões só do RJ; cadastro com 2 fotos + documento; perfil com erro mantém edições; município de outro estado recusado (Chapecó - SC); bairro livre em município do interior (Itaipava, Petrópolis); filtro do cliente sem locais digitados; cadastro de cliente com erro mantém dados.

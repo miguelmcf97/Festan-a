@@ -60,7 +60,7 @@ export async function providerSignupAction(_: ProviderSignupState, fd: FormData)
   if (!current && !raw.password) fieldErrors.password ??= t("Crie uma senha", "Create a password");
   // Bairro e cidade livres (qualquer lugar do Brasil); a cidade é conferida na base do IBGE
   const loc = Object.keys(fieldErrors).length ? null : await resolveProviderLocation({ neighborhood: String(fd.get("neighborhood") ?? ""), city: String(fd.get("city") ?? "") });
-  if (!fd.get("city")) fieldErrors.city ??= t("Informe a cidade", "Enter the city");
+  if (!fd.get("city")) fieldErrors.city ??= t("Informe o município", "Enter the municipality");
   if (!fd.get("neighborhood")) fieldErrors.neighborhood ??= t("Informe o bairro (ex.: Centro)", "Enter the neighborhood (e.g. Centro)");
   if (loc && !loc.ok) fieldErrors[loc.field] = t(...loc.error);
   if (Object.keys(fieldErrors).length || !parsed.success || !category || !loc?.ok) return { fieldErrors };

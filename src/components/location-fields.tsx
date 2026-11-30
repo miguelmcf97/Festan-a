@@ -4,8 +4,8 @@ import { Field, Input } from "./ui";
 import { useLang } from "./i18n-client";
 
 /**
- * Bairro e cidade em texto livre (qualquer lugar do Brasil). A cidade mostra sugestões dos
- * municípios do IBGE enquanto se digita; o bairro sugere os bairros já conhecidos daquela cidade,
+ * Bairro e município em texto livre, no estado do Rio de Janeiro (fase inicial; regra em
+ * PROVIDER_UFS, src/server/services/br-cities.ts). O município mostra sugestões dos 92 municípios do RJ enquanto se digita; o bairro sugere os bairros já conhecidos daquela cidade,
  * mas aceita qualquer nome. O servidor confere a cidade e calcula as coordenadas.
  */
 export function LocationFields({
@@ -53,7 +53,7 @@ export function LocationFields({
 
   return (
     <>
-      <Field label={t("Cidade", "City")} htmlFor={`${uid}-c`} error={errors.city} hint={t("Qualquer cidade do Brasil, com o estado. Ex.: Niterói - RJ", "Any city in Brazil, with the state. E.g. Niterói - RJ")}>
+      <Field label={t("Município (RJ)", "Municipality (RJ)")} htmlFor={`${uid}-c`} error={errors.city} hint={t("Qualquer município do estado do Rio de Janeiro. Ex.: Niterói, Petrópolis, Cabo Frio", "Any municipality in the state of Rio de Janeiro. E.g. Niterói, Petrópolis, Cabo Frio")}>
         <Input
           id={`${uid}-c`}
           name="city"
