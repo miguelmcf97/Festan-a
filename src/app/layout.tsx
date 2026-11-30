@@ -3,14 +3,12 @@ import "@fontsource-variable/figtree";
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { and, count, eq, isNull } from "drizzle-orm";
 import { Bell } from "lucide-react";
 import { dashboardFor, getCurrentUser } from "@/server/auth";
-import { db } from "@/server/db";
-import { notifications } from "@/server/db/schema";
 import { after } from "next/server";
 import { processBookingReminders } from "@/server/services/quotes";
-import { MobileMenu } from "@/components/mobile-menu";
+import { navBadges } from "@/server/services/nav-badges";
+import { AppNav } from "@/components/app-nav";
 import { LangProvider } from "@/components/i18n-client";
 import { LangSwitch } from "@/components/lang-switch";
 import { getT } from "@/server/i18n";
@@ -18,6 +16,7 @@ import { getT } from "@/server/i18n";
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
   return {
+    appleWebApp: { capable: true, title: "Planfest", statusBarStyle: "default" },
     title: { default: t("Planfest — planeje sua festa com IA e encontre fornecedores", "Planfest — plan your party with AI and find vendors"), template: "%s · Planfest" },
     description: t(
       "Conte como imagina sua festa. A IA da Planfest monta o planejamento, sugere a divisão do orçamento e encontra fornecedores na Região Metropolitana do Rio.",
@@ -25,16 +24,21 @@ export async function generateMetadata(): Promise<Metadata> {
     ),
   };
 }
-export const viewport: Viewport = { themeColor: "#e5384f" };
+export const viewport: Viewport = {
+  themeColor: "#e5384f",
+  width: "device-width",
+  initialScale: 1,
+  // conteúdo até as bordas em aparelhos com "notch"; as barras fixas respeitam env(safe-area-inset-*)
+  viewportFit: "cover",
+};
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   const { lang, t } = await getT();
   // Avisos de prazo das reservas (sem agendador externo): roda depois da resposta, no máximo a cada 10 min
   if (user) after(() => processBookingReminders().catch((e) => console.error("[lembretes]", (e as Error).message)));
-  const unread = user
-    ? (await db.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, user.id), isNull(notifications.readAt))))[0].n
-    : 0;
+  const badges = await navBadges(user);
+  const unread = badges.unread;
   const isDemoEnv = process.env.APP_ENV !== "production";
   const dashboard = user ? dashboardFor(user.role) : "/painel";
 
@@ -50,12 +54,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <LangProvider lang={lang}>
         <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">{t("Pular para o conteúdo", "Skip to content")}</a>
         {isDemoEnv && (
-          <div className="bg-maracuja px-4 py-1.5 text-center text-xs font-semibold text-ink">
-            {t("Ambiente de demonstração: fornecedores, avaliações e valores exibidos são fictícios. Nenhum pagamento é processado.", "Demo environment: the vendors, reviews and prices shown are fictitious. No payments are processed.")}
+          <div className="bg-maracuja px-4 py-1 text-center text-[11px] font-semibold text-ink md:py-1.5 md:text-xs">
+            <span className="md:hidden">{t("Demonstração: dados fictícios, nenhum pagamento é processado.", "Demo: fictitious data, no payments are processed.")}</span>
+            <span className="hidden md:inline">{t("Ambiente de demonstração: fornecedores, avaliações e valores exibidos são fictícios. Nenhum pagamento é processado.", "Demo environment: the vendors, reviews and prices shown are fictitious. No payments are processed.")}</span>
           </div>
         )}
-        <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
-          <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4">
+        <header className="sticky top-0 z-30 border-b border-line bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+          <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 md:h-16">
             <Link href="/" className="font-display text-2xl font-extrabold tracking-tight text-ink" aria-label={t("Planfest, página inicial", "Planfest, home page")}>
               plan<span className="text-pitanga">fest</span>
             </Link>
@@ -67,7 +72,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div className="ml-auto flex items-center gap-2">
               {user ? (
                 <>
-                  <Link href="/notificacoes" className="relative grid size-10 place-items-center rounded-full hover:bg-surface" aria-label={`${t("Notificações", "Notifications")}${unread ? `, ${unread} ${t("não lidas", "unread")}` : ""}`}>
+                  <Link href="/notificacoes" className={`relative size-11 place-items-center rounded-full hover:bg-surface md:size-10 ${user.role === "PROVIDER" ? "hidden md:grid" : "grid"}`} aria-label={`${t("Notificações", "Notifications")}${unread ? `, ${unread} ${t("não lidas", "unread")}` : ""}`}>
                     <Bell className="size-5" />
                     {unread > 0 && <span className="absolute right-1.5 top-1.5 grid min-w-4 place-items-center rounded-full bg-pitanga px-1 text-[10px] font-bold text-white">{unread}</span>}
                   </Link>
@@ -84,13 +89,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   <Link href="/cadastrar" className="hidden rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white sm:inline-block">{t("Criar conta", "Create account")}</Link>
                 </>
               )}
-              <MobileMenu nav={nav} loggedIn={Boolean(user)} dashboard={dashboard} />
-              <LangSwitch lang={lang} />
+              {/* no celular, idioma e conta ficam no menu "Mais" da barra inferior */}
+              <div className="hidden md:block"><LangSwitch lang={lang} /></div>
             </div>
           </div>
         </header>
-        <main id="conteudo">{children}</main>
-        <footer className="mt-24 border-t border-line bg-surface">
+        <main id="conteudo" className="pb-[calc(var(--tabbar-h)+2rem)] md:pb-0">{children}</main>
+        <footer className="mt-24 hidden border-t border-line bg-surface md:block">
           <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 text-sm text-ink-soft sm:grid-cols-3">
             <div>
               <p className="font-display text-xl font-extrabold text-ink">plan<span className="text-pitanga">fest</span></p>
@@ -110,6 +115,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </div>
           </div>
         </footer>
+        <AppNav
+          role={user ? user.role : "ANON"}
+          lang={lang}
+          user={user ? { name: user.name, email: user.email } : null}
+          badges={badges}
+        />
         </LangProvider>
       </body>
     </html>

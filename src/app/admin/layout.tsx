@@ -1,26 +1,22 @@
-import Link from "next/link";
 import { requireUser } from "@/server/auth";
-import { getT } from "@/server/i18n";
+import { navBadges } from "@/server/services/nav-badges";
+import { AdminNav } from "./admin-nav";
 
-const NAV: [string, string, string][] = [
-  ["/admin", "Indicadores", "Metrics"],
-  ["/admin/fornecedores", "Fornecedores", "Vendors"],
-  ["/admin/solicitacoes", "Solicitações e contratações", "Requests and bookings"],
-  ["/admin/avaliacoes", "Avaliações", "Reviews"],
-  ["/admin/categorias", "Categorias", "Categories"],
-  ["/admin/usuarios", "Usuários e reclamações", "Users and complaints"],
+const NAV: { href: string; pt: string; en: string; badge?: "approvals" | "moderation" }[] = [
+  { href: "/admin", pt: "Indicadores", en: "Metrics" },
+  { href: "/admin/fornecedores", pt: "Fornecedores", en: "Vendors", badge: "approvals" },
+  { href: "/admin/solicitacoes", pt: "Solicitações e contratações", en: "Requests and bookings" },
+  { href: "/admin/avaliacoes", pt: "Avaliações", en: "Reviews" },
+  { href: "/admin/categorias", pt: "Categorias", en: "Categories" },
+  { href: "/admin/usuarios", pt: "Usuários e reclamações", en: "Users and complaints", badge: "moderation" },
 ];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  await requireUser(["ADMIN"], "/admin");
-  const { t } = await getT();
+  const user = await requireUser(["ADMIN"], "/admin");
+  const badges = await navBadges(user);
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-6">
-      <nav className="mb-6 flex flex-wrap gap-1 rounded-2xl bg-surface p-1.5" aria-label={t("Administração", "Administration")}>
-        {NAV.map(([href, pt, en]) => (
-          <Link key={href} href={href} className="rounded-xl px-3.5 py-2 text-sm font-semibold text-ink-soft hover:bg-white hover:text-ink">{t(pt, en)}</Link>
-        ))}
-      </nav>
+    <div className="mx-auto max-w-6xl px-4 pt-3 md:pt-6">
+      <AdminNav items={NAV.map(({ badge, ...x }) => ({ ...x, count: badge ? badges[badge] : undefined }))} />
       {children}
     </div>
   );

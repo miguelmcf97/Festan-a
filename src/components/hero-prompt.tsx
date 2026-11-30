@@ -65,11 +65,12 @@ export function HeroPrompt({ usage }: { usage: AiUsage }) {
             }
           }}
           rows={3}
+          enterKeyHint="send"
           placeholder={t("Ex.: aniversário de 6 anos do meu filho para 80 pessoas, em Campo Grande, dia 14 de março, gastando até R$ 8 mil…", "E.g. my son’s 6th birthday for 80 people in Campo Grande on March 14, spending up to R$ 8,000…")}
-          className="w-full resize-none rounded-2xl px-4 pt-3 text-lg text-ink placeholder:text-ink-soft/60 focus:outline-none"
+          className="w-full resize-none rounded-2xl px-3 pt-3 text-base text-ink placeholder:text-ink-soft/60 focus:outline-none sm:px-4 sm:text-lg"
         />
-        <div className="flex items-center justify-between gap-3 px-2 pb-1">
-          <p className="text-xs text-ink-soft" aria-live="polite">
+        <div className="flex flex-col-reverse gap-2 px-1 pb-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-2">
+          <p className="px-2 text-center text-xs text-ink-soft sm:px-0 sm:text-left" aria-live="polite">
             {usage.remaining !== null
               ? t(
                   `Você tem ${usage.remaining} de ${usage.limit} ${usage.limit === 1 ? "mensagem" : "mensagens"} com a assistente. Conte tudo numa mensagem só.`,
@@ -77,14 +78,16 @@ export function HeroPrompt({ usage }: { usage: AiUsage }) {
                 )
               : t("Sem cadastro para começar. Você só cria conta ao pedir orçamentos.", "No sign-up to start. You only create an account to request quotes.")}
           </p>
-          <button className="ml-auto inline-flex h-12 items-center gap-2 rounded-full bg-ink px-6 font-semibold text-white hover:bg-ink-soft" disabled={!text.trim()}>
+          <button className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-ink px-6 font-semibold text-white hover:bg-ink-soft disabled:opacity-60 sm:ml-auto sm:w-auto" disabled={!text.trim()}>
             {t("Planejar minha festa", "Plan my party")} <Send className="size-4" aria-hidden />
           </button>
         </div>
       </form>
-      <div className="mt-4 flex flex-wrap gap-2">
+      <p className="mt-4 text-xs font-semibold text-white/80 sm:hidden">{t("Ou toque num exemplo:", "Or tap an example:")}</p>
+      {/* Celular: exemplos em faixa rolável (não empurram o resto da página para baixo) */}
+      <div className="no-scrollbar -mx-4 mt-2 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:mt-4 sm:flex-wrap sm:overflow-visible sm:px-0">
         {EXAMPLES[lang].map((ex) => (
-          <button key={ex} type="button" onClick={() => go(ex)} className="rounded-full border border-white/40 bg-white/10 px-3.5 py-1.5 text-left text-sm text-white hover:bg-white/20">
+          <button key={ex} type="button" onClick={() => go(ex)} className="w-64 shrink-0 rounded-2xl border border-white/40 bg-white/10 px-3.5 py-2 text-left text-sm text-white hover:bg-white/20 sm:w-auto sm:shrink sm:rounded-full sm:py-1.5">
             {ex}
           </button>
         ))}

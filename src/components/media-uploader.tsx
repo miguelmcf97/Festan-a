@@ -73,7 +73,7 @@ export function MediaUploader({ kind, disabled, label, hint }: { kind: "PHOTO" |
       />
       <label
         htmlFor={`up-${kind}`}
-        className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-line bg-white px-4 text-sm font-semibold hover:border-ink ${disabled || busy ? "pointer-events-none opacity-50" : ""}`}
+        className={`inline-flex h-11 cursor-pointer items-center gap-2 rounded-full border border-line bg-white px-4 text-sm font-semibold hover:border-ink md:h-9 ${disabled || busy ? "pointer-events-none opacity-50" : ""}`}
       >
         <Upload className="size-4" aria-hidden /> {busy ?? label}
       </label>

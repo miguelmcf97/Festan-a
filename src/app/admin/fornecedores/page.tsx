@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { FileText } from "lucide-react";
 import { isValidCNPJ, isValidCPF } from "@/lib/br-docs";
 import { Flash } from "@/components/status";
+import { ScrollTabs } from "@/components/mobile-ui";
 import { Badge, Button, DemoBadge, EmptyState, PageTitle } from "@/components/ui";
 import { formatDate, maskDocument } from "@/lib/format";
 import { categoryName, type T } from "@/lib/i18n";
@@ -97,26 +98,20 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
         subtitle={t("Cada aba é uma etapa da análise. A lista segue a data da solicitação de cadastro.", "Each tab is a review step. The list follows the sign-up request date.")}
       />
 
-      <nav className="flex flex-wrap gap-1 border-b border-line" aria-label={t("Etapas da análise", "Review steps")}>
-        {TABS.map((x) => {
-          const n = all.filter(x.match).length;
-          const active = x.key === tab.key;
-          return (
-            <Link
-              key={x.key}
-              href={`/admin/fornecedores?aba=${x.key}${orderQs}`}
-              aria-current={active ? "page" : undefined}
-              className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold ${active ? "border-pitanga text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}
-            >
-              {t(x.pt, x.en)} <span className={n && x.key !== "verificados" && x.key !== "outros" ? "text-pitanga" : "text-ink-soft"}>({n})</span>
-            </Link>
-          );
-        })}
-      </nav>
+      <ScrollTabs
+        label={t("Etapas da análise", "Review steps")}
+        items={TABS.map((x) => ({
+          href: `/admin/fornecedores?aba=${x.key}${orderQs}`,
+          label: t(x.pt, x.en),
+          count: all.filter(x.match).length,
+          alert: x.key === "aprovar" || x.key === "verificar",
+          active: x.key === tab.key,
+        }))}
+      />
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink-soft">{t(tab.hintPt, tab.hintEn)}</p>
-        <div className="flex items-center gap-1 text-sm" role="group" aria-label={t("Ordem da lista", "List order")}>
+        <div className="flex items-center gap-1 text-sm max-md:w-full max-md:[&_a]:inline-flex max-md:[&_a]:min-h-10 max-md:[&_a]:items-center" role="group" aria-label={t("Ordem da lista", "List order")}>
           <span className="text-ink-soft">{t("Ordem:", "Order:")}</span>
           <Link href={`/admin/fornecedores?aba=${tab.key}`} aria-current={!newestFirst ? "true" : undefined} className={`rounded-full px-3 py-1 font-semibold ${!newestFirst ? "bg-ink text-white" : "text-ink-soft hover:bg-surface"}`}>
             {t("Mais antigas primeiro", "Oldest first")}
@@ -132,8 +127,8 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
           <EmptyState title={t("Nenhum fornecedor nesta etapa", "No vendors in this step")} body={t("Quando houver cadastros aqui, eles aparecem pela data da solicitação.", "When there are sign-ups here, they show up by request date.")} />
         </div>
       ) : (
-        <div className="mt-4 overflow-x-auto rounded-2xl border border-line">
-          <table className="w-full min-w-[720px] text-left text-sm">
+        <div className="mt-4 md:overflow-x-auto md:rounded-2xl md:border md:border-line">
+          <table className="table-cards w-full min-w-[720px] text-left text-sm">
             <thead className="bg-surface text-ink-soft">
               <tr>
                 <th scope="col" className="px-4 py-2.5 font-semibold">{t("Solicitado em", "Requested on")}</th>
@@ -147,12 +142,12 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
                 const days = Math.floor((now - p.createdAt.getTime()) / 86_400_000);
                 return (
                   <tr key={p.id} className="align-top">
-                    <td className="whitespace-nowrap px-4 py-3">
+                    <td className="whitespace-nowrap px-4 py-3" data-label={t("Solicitado em", "Requested on")}>
                       <p className="font-semibold">{formatDate(p.createdAt, lang)}</p>
                       <p className="text-xs text-ink-soft">{days === 0 ? t("hoje", "today") : t(`há ${days} ${days === 1 ? "dia" : "dias"}`, `${days} ${days === 1 ? "day" : "days"} ago`)}</p>
                     </td>
-                    <td className="px-4 py-3">
-                      <p className="font-semibold">
+                    <td className="px-4 py-3 max-md:!pt-2">
+                      <p className="font-semibold max-md:text-base">
                         {p.status === "APPROVED" && p.owner.status === "ACTIVE" ? <Link href={`/fornecedores/${p.slug}`} className="hover:underline">{p.tradeName}</Link> : p.tradeName}
                       </p>
                       <p className="text-ink-soft">
@@ -194,7 +189,7 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
                         {p.isDemo && <DemoBadge />}
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 max-md:mt-2 max-md:border-t max-md:!border-line max-md:!pt-3">
                       <div className="flex flex-wrap justify-end gap-2">
                         <Actions p={p} tab={tab.key} newestFirst={newestFirst} t={t} hasDoc={Boolean(docsBy.get(p.id)?.length)} />
                       </div>
@@ -234,13 +229,13 @@ function Actions({ p, tab, newestFirst, t, hasDoc }: { p: Row; tab: TabKey; newe
           <Act decision="UNVERIFY" label={t("Remover selo", "Remove badge")} variant="outline" />
         ) : (
           // O selo só sai depois de o admin declarar que conferiu documento e contato
-          <form action={providerDecisionAction} className="flex flex-col items-end gap-1">
+          <form action={providerDecisionAction} className="flex flex-col items-end gap-1 max-md:w-full max-md:items-stretch">
             <input type="hidden" name="providerId" value={p.id} />
             <input type="hidden" name="decision" value="VERIFY" />
             <input type="hidden" name="aba" value={tab} />
             {newestFirst && <input type="hidden" name="ordem" value="recentes" />}
-            <label className="flex max-w-56 items-start gap-1.5 text-left text-xs text-ink-soft">
-              <input type="checkbox" name="conferido" required className="mt-0.5 accent-pitanga" />
+            <label className="flex max-w-56 items-start gap-1.5 text-left text-xs text-ink-soft max-md:min-h-11 max-md:max-w-none max-md:items-center max-md:gap-2.5 max-md:text-sm">
+              <input type="checkbox" name="conferido" required className="mt-0.5 accent-pitanga max-md:mt-0 max-md:size-5" />
               {hasDoc ? t("Conferi o documento enviado e o contato", "I checked the uploaded document and contact") : t("Conferi documento e contato por outro meio", "I checked ID and contact by other means")}
             </label>
             <Button size="sm" variant="dark" aria-label={`${t("Verificar", "Verify")}: ${p.tradeName}`}>{t("Verificar", "Verify")}</Button>

@@ -11,6 +11,7 @@ import { getT } from "@/server/i18n";
 import { addDays, monthBounds, providerAgenda, summarize, todayRio, type AgendaDay, type DayState } from "@/server/services/agenda";
 import { myProvider } from "@/server/services/providers";
 import { blockRangeAction, toggleDateAction } from "../actions";
+import { BackLink } from "@/components/mobile-ui";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -62,12 +63,13 @@ export default async function ProviderAgenda({ searchParams }: { searchParams: P
   const detail = days.filter((d) => d.state !== "AVAILABLE" && d.state !== "PAST");
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-8">
-      <Link href="/fornecedor" className="text-sm font-semibold text-ink-soft hover:text-ink">← {t("Painel", "Dashboard")}</Link>
+    <div className="mx-auto max-w-6xl px-4 pt-3 md:pt-8">
+      <div className="hidden md:block"><BackLink href="/fornecedor">{t("Painel", "Dashboard")}</BackLink></div>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold sm:text-4xl">{t("Agenda", "Calendar")}</h1>
-          <p className="mt-1.5 max-w-2xl text-ink-soft">
+          <h1 className="text-[1.75rem] font-bold sm:text-4xl">{t("Agenda", "Calendar")}</h1>
+          <p className="mt-1 text-[0.95rem] text-ink-soft md:hidden">{t("Toque num dia livre para bloquear; toque de novo para liberar.", "Tap an open day to block it; tap again to free it.")}</p>
+          <p className="mt-1.5 hidden max-w-2xl text-ink-soft md:block">
             {t(
               "Veja num só lugar as datas livres, bloqueadas e fechadas. Toque num dia livre para bloquear; toque num dia bloqueado para liberar. A IA só recomenda você em datas livres.",
               "See open, blocked and booked dates in one place. Tap an open day to block it; tap a blocked day to free it. The AI only recommends you on open dates.",
@@ -78,7 +80,22 @@ export default async function ProviderAgenda({ searchParams }: { searchParams: P
 
       <div className="mt-5"><Flash ok={sp.ok} erro={sp.erro} /></div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Celular: resumo dos próximos 30 dias numa faixa só */}
+      <p className="mb-1 mt-3 text-xs font-semibold text-ink-soft md:hidden">{t("Próximos 30 dias", "Next 30 days")}</p>
+      <dl className="mb-4 grid grid-cols-4 gap-1 rounded-2xl bg-surface p-3 text-center md:hidden">
+        {[
+          { n: sum30.available, l: t("livres", "open"), c: "" },
+          { n: sum30.closed, l: t("fechadas", "booked"), c: "text-folha" },
+          { n: sum30.reserved + sum30.requested, l: t("com pedido", "requested"), c: "text-[#8a5a00]" },
+          { n: sum30.blocked, l: t("bloqueadas", "blocked"), c: "text-ink-soft" },
+        ].map((k) => (
+          <div key={k.l} className="flex flex-col-reverse">
+            <dt className="text-[11px] leading-tight text-ink-soft">{k.l}</dt>
+            <dd className={clsx("font-display text-xl font-bold", k.c)}>{k.n}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="hidden gap-3 sm:grid-cols-2 md:grid lg:grid-cols-4">
         {[
           { n: sum30.available, label: t("datas livres nos próximos 30 dias", "open dates in the next 30 days"), cls: "" },
           { n: sum30.closed, label: t("datas fechadas (contratação confirmada)", "booked dates (confirmed)"), cls: "text-folha" },
@@ -93,20 +110,20 @@ export default async function ProviderAgenda({ searchParams }: { searchParams: P
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <Panel>
+        <Panel className="max-md:-mx-4 max-md:rounded-none max-md:border-x-0 max-md:px-3">
           <div className="flex items-center justify-between gap-3">
-            <Link href={`/fornecedor/agenda?mes=${prevMonth}`} className="grid size-10 place-items-center rounded-full hover:bg-surface" aria-label={t("Mês anterior", "Previous month")}><ChevronLeft className="size-5" /></Link>
+            <Link href={`/fornecedor/agenda?mes=${prevMonth}`} className="grid size-11 md:size-10 place-items-center rounded-full hover:bg-surface" aria-label={t("Mês anterior", "Previous month")}><ChevronLeft className="size-5" /></Link>
             <h2 className="text-xl font-bold first-letter:uppercase">{monthLabel}</h2>
-            <Link href={`/fornecedor/agenda?mes=${nextMonth}`} className="grid size-10 place-items-center rounded-full hover:bg-surface" aria-label={t("Próximo mês", "Next month")}><ChevronRight className="size-5" /></Link>
+            <Link href={`/fornecedor/agenda?mes=${nextMonth}`} className="grid size-11 md:size-10 place-items-center rounded-full hover:bg-surface" aria-label={t("Próximo mês", "Next month")}><ChevronRight className="size-5" /></Link>
           </div>
           {month !== today.slice(0, 7) && (
             <p className="mt-1 text-center"><Link href="/fornecedor/agenda" className="text-sm font-semibold text-pitanga hover:underline">{t("Voltar para o mês atual", "Back to this month")}</Link></p>
           )}
 
-          <div className="mt-4 grid grid-cols-7 gap-1.5 text-center text-xs font-semibold text-ink-soft" aria-hidden>
+          <div className="mt-4 grid grid-cols-7 gap-1 text-center text-xs font-semibold text-ink-soft sm:gap-1.5" aria-hidden>
             {weekdays.map((w) => <span key={w} className="first-letter:uppercase">{w.replace(".", "")}</span>)}
           </div>
-          <ol className="mt-1.5 grid grid-cols-7 gap-1.5" aria-label={t("Dias do mês", "Days of the month")}>
+          <ol className="mt-1.5 grid grid-cols-7 gap-1 sm:gap-1.5" aria-label={t("Dias do mês", "Days of the month")}>
             {Array.from({ length: lead }, (_, i) => <li key={`pad-${i}`} aria-hidden />)}
             {days.map((d) => (
               <li key={d.date}>
@@ -129,7 +146,7 @@ export default async function ProviderAgenda({ searchParams }: { searchParams: P
         </Panel>
 
         <div className="space-y-6">
-          <Panel>
+          <Panel className="max-md:hidden">
             <h2 className="text-lg font-bold">{t("Neste mês (a partir de hoje)", "This month (from today)")}</h2>
             <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
               <div><dt className="text-ink-soft">{t("Livres", "Open")}</dt><dd className="text-xl font-bold">{sum.available}</dd></div>
@@ -197,12 +214,12 @@ export default async function ProviderAgenda({ searchParams }: { searchParams: P
 function DayCell({ d, label, back, lang, t }: { d: AgendaDay; label: string; back: string; lang: "pt" | "en"; t: (pt: string, en: string) => string }) {
   const dayNum = Number(d.date.slice(8));
   const full = formatDate(d.date, lang);
-  const base = "flex h-16 w-full flex-col items-start justify-between rounded-xl p-1.5 text-left sm:h-20 sm:p-2";
+  const base = "flex h-14 w-full flex-col items-start justify-between rounded-lg p-1.5 text-left sm:h-20 sm:rounded-xl sm:p-2";
   const inner = (
     <>
       <span className="text-sm font-bold">{dayNum}</span>
       {label && (
-        <span className="w-full truncate text-[10px] font-semibold sm:text-xs">
+        <span className={clsx("w-full truncate text-[10px] font-semibold sm:text-xs", d.state === "AVAILABLE" && "max-sm:hidden")}>
           {d.state === "REQUESTED" && d.items.length > 1 ? `${d.items.length} ${t("pedidos", "requests")}` : label}
         </span>
       )}

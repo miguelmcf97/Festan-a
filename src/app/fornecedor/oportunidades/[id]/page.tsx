@@ -8,6 +8,7 @@ import { eventDateLabel, eventTypeLabel, formatBRL, formatDateTime, locationLabe
 import { bookingDeadline } from "@/lib/quote-rules";
 import { weekdayMismatch } from "@/lib/weekday";
 import { PaymentNotice } from "@/components/payment-notice";
+import { BackLink, MobileActionBar } from "@/components/mobile-ui";
 import { categoryName } from "@/lib/i18n";
 import { getT } from "@/server/i18n";
 import { requireUser } from "@/server/auth";
@@ -56,14 +57,14 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
   const wdWarning = weekdayMismatch(q.description, q.event.date, lang);
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pt-8">
-      <Link href="/fornecedor" className="text-sm font-semibold text-ink-soft hover:text-ink">← {t("Oportunidades", "Opportunities")}</Link>
+    <div className="mx-auto max-w-5xl px-4 pt-3 md:pt-8">
+      <BackLink href="/fornecedor">{t("Oportunidades", "Opportunities")}</BackLink>
       <div className="mt-3"><Flash {...sp} /></div>
-      <h1 className="text-3xl font-bold">{eventTypeLabel(q.event.type, lang)} · {categoryName(q.category, lang)}</h1>
+      <h1 className="text-[1.6rem] font-bold sm:text-3xl">{eventTypeLabel(q.event.type, lang)} · {categoryName(q.category, lang)}</h1>
       <div className="mt-2 flex flex-wrap gap-2"><QuoteStatus status={q.status} />{booking && <BookingStatus status={booking.status} />}</div>
 
-      <div className="mt-6 grid gap-6 md:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="space-y-6">
+      <div className="mt-5 grid gap-4 md:mt-6 md:grid-cols-[minmax(0,1fr)_300px] md:gap-6">
+        <div className="space-y-4 md:space-y-6">
           <Panel>
             <h2 className="text-xl font-bold">{t("Pedido do cliente", "Customer request")}</h2>
             <p className="mt-2 whitespace-pre-line">{q.description}</p>
@@ -89,12 +90,12 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
                     : t(`Responda até ${formatDateTime(deadline, lang)}.`, `Reply by ${formatDateTime(deadline, lang)}.`)}
                 </p>
               )}
-              <div className="mt-4 flex flex-wrap gap-3">
-                <form action={confirmBookingAction}><input type="hidden" name="quoteId" value={q.id} /><Button variant="success">{t("Confirmar contratação", "Confirm booking")} ({formatBRL(booking.amount)})</Button></form>
-                <form action={releaseBookingAction} className="flex gap-2">
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <form action={confirmBookingAction}><input type="hidden" name="quoteId" value={q.id} /><Button variant="success" className="w-full sm:w-auto">{t("Confirmar contratação", "Confirm booking")} ({formatBRL(booking.amount)})</Button></form>
+                <form action={releaseBookingAction} className="flex flex-col gap-2 sm:flex-row">
                   <input type="hidden" name="quoteId" value={q.id} />
                   <label htmlFor="rel" className="sr-only">{t("Motivo", "Reason")}</label>
-                  <Input id="rel" name="reason" placeholder={t("Motivo", "Reason")} required className="max-w-48" />
+                  <Input id="rel" name="reason" placeholder={t("Motivo", "Reason")} required className="sm:max-w-48" />
                   <Button variant="outline">{t("Não posso atender", "I can’t do it")}</Button>
                 </form>
               </div>
@@ -115,7 +116,7 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
           {["QUOTED", "PROPOSAL_ACCEPTED", "BOOKED"].includes(q.status) && <PaymentNotice who="provider" />}
 
           {canPropose && (
-            <Panel>
+            <Panel id="proposta">
               <h2 className="text-xl font-bold">{q.proposals.some((p) => p.status === "SENT") ? t("Enviar nova proposta", "Send a new proposal") : t("Enviar orçamento", "Send a quote")}</h2>
               <form action={sendProposalAction} className="mt-3 grid gap-4 sm:grid-cols-2">
                 <input type="hidden" name="quoteId" value={q.id} />
@@ -124,7 +125,7 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
                 <div className="sm:col-span-2"><Field label={t("O que está incluso", "What is included")} htmlFor="p-d"><Textarea id="p-d" name="description" required placeholder={t("Descreva o serviço, duração, equipe, materiais…", "Describe the service, duration, staff, materials…")} /></Field></div>
                 <Field label={t("Itens (um por linha)", "Items (one per line)")} htmlFor="p-i" hint={t("Aparecem como lista para o cliente comparar.", "Shown as a list so the customer can compare.")}><Textarea id="p-i" name="includes" placeholder={t("Montagem e desmontagem\n2 monitores", "Setup and teardown\n2 entertainers")} /></Field>
                 <Field label={t("Condições comerciais", "Commercial terms")} htmlFor="p-c" hint={t("Sinal, parcelamento, política de cancelamento.", "Deposit, installments, cancellation policy.")}><Textarea id="p-c" name="conditions" /></Field>
-                <div className="sm:col-span-2"><Button>{t("Enviar proposta", "Send proposal")}</Button></div>
+                <div className="sm:col-span-2"><Button className="w-full sm:w-auto">{t("Enviar proposta", "Send proposal")}</Button></div>
               </form>
             </Panel>
           )}
@@ -159,7 +160,7 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
                 <input type="hidden" name="quoteId" value={q.id} />
                 <label htmlFor="pm" className="sr-only">{t("Mensagem", "Message")}</label>
                 <Textarea id="pm" name="body" required placeholder={t("Escreva uma mensagem ao cliente…", "Write a message to the customer…")} />
-                <Button size="sm" variant="dark">{t("Enviar mensagem", "Send message")}</Button>
+                <Button size="sm" variant="dark" className="w-full sm:w-auto">{t("Enviar mensagem", "Send message")}</Button>
               </form>
             )}
           </Panel>
@@ -174,7 +175,7 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
             </Panel>
           )}
           {["NEW", "IN_REVIEW", "QUOTED"].includes(q.status) && (
-            <Panel>
+            <Panel id="perguntar">
               <h2 className="font-bold">{t("Pedir mais informações", "Ask for more information")}</h2>
               <form action={askInfoAction} className="mt-2 space-y-2">
                 <input type="hidden" name="quoteId" value={q.id} />
@@ -197,6 +198,17 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
           )}
         </aside>
       </div>
+
+      {canPropose && (
+        <MobileActionBar>
+          {["NEW", "IN_REVIEW", "QUOTED"].includes(q.status) && (
+            <a href="#perguntar" className="inline-flex h-12 flex-1 items-center justify-center rounded-full border border-line bg-white font-semibold">{t("Perguntar", "Ask")}</a>
+          )}
+          <a href="#proposta" className="inline-flex h-12 flex-[1.6] items-center justify-center rounded-full bg-pitanga font-semibold text-white">
+            {q.proposals.some((p) => p.status === "SENT") ? t("Nova proposta", "New proposal") : t("Enviar orçamento", "Send a quote")}
+          </a>
+        </MobileActionBar>
+      )}
     </div>
   );
 }

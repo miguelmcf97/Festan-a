@@ -48,14 +48,14 @@ export default async function AdminCategories({ searchParams }: { searchParams: 
       <Flash {...sp} />
       <PageTitle title={t("Categorias", "Categories")} subtitle={t("Crie e organize categorias sem mexer no código. Os parâmetros de estimativa alimentam o planejamento da IA — são hipóteses iniciais a calibrar com propostas reais.", "Create and organize categories without touching code. The estimate parameters feed the AI plan — they are initial assumptions to calibrate with real proposals.")} />
       <details className="mb-6 rounded-2xl border border-line p-4" open={list.length === 0}>
-        <summary className="cursor-pointer font-semibold">{t("Nova categoria", "New category")}</summary>
+        <summary className="cursor-pointer font-semibold max-md:flex max-md:min-h-11 max-md:items-center">{t("Nova categoria", "New category")}</summary>
         <div className="mt-3"><CategoryForm parents={list} t={t} /></div>
       </details>
       <ul className="space-y-3">
         {list.map((c) => (
           <li key={c.id} className={`rounded-2xl border border-line p-4 ${c.active ? "" : "opacity-60"}`}>
             <details>
-              <summary className="flex cursor-pointer flex-wrap items-center gap-3">
+              <summary className="flex cursor-pointer flex-wrap items-center gap-3 max-md:min-h-11">
                 <CategoryIcon name={c.icon} className="size-5" />
                 <span className="font-semibold">{categoryName(c, lang)}</span>
                 <span className="text-sm text-ink-soft">{groupName(c.group, lang)}{c.parentId && ` · ${t("sub de", "sub of")} ${list.find((p) => p.id === c.parentId)?.name}`}</span>

@@ -6,6 +6,8 @@ import { BookingStatus, Flash, QuoteStatus } from "@/components/status";
 import { Button, DemoBadge, Input, Panel, Select, Textarea } from "@/components/ui";
 import { eventDateLabel, formatBRL, formatDate, formatDateTime, locationLabel } from "@/lib/format";
 import { PaymentNotice } from "@/components/payment-notice";
+import { BackLink } from "@/components/mobile-ui";
+import { CalendarDays, MapPin, Users } from "lucide-react";
 import { bookingDeadline } from "@/lib/quote-rules";
 import { categoryName } from "@/lib/i18n";
 import { getT } from "@/server/i18n";
@@ -50,21 +52,27 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
   const showPayment = ["QUOTED", "PROPOSAL_ACCEPTED", "BOOKED", "COMPLETED"].includes(q.status);
 
   return (
-    <div className="mx-auto max-w-4xl px-4 pt-8">
-      <Link href="/painel" className="text-sm font-semibold text-ink-soft hover:text-ink">← {t("Minhas festas", "My parties")}</Link>
+    <div className="mx-auto max-w-4xl px-4 pt-3 md:pt-8">
+      <BackLink href="/painel">{t("Minhas festas", "My parties")}</BackLink>
       <div className="mt-3"><Flash {...sp} /></div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-sm text-ink-soft">{categoryName(q.category, lang)} · {q.event.title}</p>
-          <h1 className="text-3xl font-bold">
+          <h1 className="text-[1.75rem] font-bold sm:text-3xl">
             <Link href={`/fornecedores/${q.provider.slug}`} className="hover:underline">{q.provider.tradeName}</Link>
           </h1>
           <div className="mt-2 flex flex-wrap gap-2"><QuoteStatus status={q.status} />{booking && <BookingStatus status={booking.status} />}{q.provider.isDemo && <DemoBadge />}</div>
+          {/* Celular: dados do evento logo no topo, em uma linha (no desktop ficam na coluna lateral) */}
+          <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-soft md:hidden">
+            <span className="inline-flex items-center gap-1"><CalendarDays className="size-4" aria-hidden />{eventDateLabel(q.event, lang)}</span>
+            <span className="inline-flex items-center gap-1"><MapPin className="size-4" aria-hidden />{locationLabel(q.event.location) ?? t("a definir", "to be defined")}</span>
+            {q.event.guests && <span className="inline-flex items-center gap-1"><Users className="size-4" aria-hidden />{q.event.guests}</span>}
+          </p>
         </div>
       </div>
 
-      <div className="mt-6 grid gap-6 md:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="space-y-6">
+      <div className="mt-5 grid gap-4 md:mt-6 md:grid-cols-[minmax(0,1fr)_280px] md:gap-6">
+        <div className="space-y-4 md:space-y-6">
           {q.proposals.length > 0 && (
             <Panel>
               <h2 className="text-xl font-bold">{t("Propostas", "Proposals")}</h2>
@@ -81,14 +89,14 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
                     {p.includes.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm">{p.includes.map((i) => <li key={i}>{i}</li>)}</ul>}
                     {p.conditions && <p className="mt-2 text-sm text-ink-soft"><strong>{t("Condições", "Terms")}:</strong> {p.conditions}</p>}
                     {p.status === "SENT" && q.status === "QUOTED" && (
-                      <div className="mt-4 flex flex-wrap gap-2">
+                      <div className="mt-4 grid grid-cols-[1.6fr_1fr] gap-2 sm:flex sm:flex-wrap">
                         <form action={acceptProposalAction}>
                           <input type="hidden" name="quoteId" value={q.id} /><input type="hidden" name="proposalId" value={p.id} />
-                          <Button size="sm">{t("Aceitar proposta", "Accept proposal")}</Button>
+                          <Button size="sm" className="w-full sm:w-auto">{t("Aceitar proposta", "Accept proposal")}</Button>
                         </form>
                         <form action={rejectProposalAction}>
                           <input type="hidden" name="quoteId" value={q.id} /><input type="hidden" name="proposalId" value={p.id} />
-                          <Button size="sm" variant="outline">{t("Recusar", "Decline")}</Button>
+                          <Button size="sm" variant="outline" className="w-full sm:w-auto">{t("Recusar", "Decline")}</Button>
                         </form>
                       </div>
                     )}
@@ -152,14 +160,14 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
                 <input type="hidden" name="quoteId" value={q.id} />
                 <label htmlFor="msg" className="sr-only">{t("Mensagem", "Message")}</label>
                 <Textarea id="msg" name="body" placeholder={q.status === "AWAITING_INFO" ? t("Responda o que o fornecedor perguntou…", "Answer the vendor’s question…") : t("Escreva uma mensagem…", "Write a message…")} required />
-                <Button size="sm" variant="dark">{t("Enviar mensagem", "Send message")}</Button>
+                <Button size="sm" variant="dark" className="w-full sm:w-auto">{t("Enviar mensagem", "Send message")}</Button>
               </form>
             )}
           </Panel>
         </div>
 
         <aside className="space-y-4">
-          <Panel>
+          <Panel className="max-md:hidden">
             <h2 className="font-bold">{t("Evento", "Event")}</h2>
             <dl className="mt-2 space-y-1 text-sm">
               <div><dt className="inline text-ink-soft">{t("Data", "Date")}: </dt><dd className="inline">{eventDateLabel(q.event, lang)}</dd></div>
@@ -199,7 +207,7 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
             </details>
           )}
           <details className="rounded-2xl border border-line p-4 text-sm">
-            <summary className="cursor-pointer font-semibold">{t("Relatar um problema", "Report a problem")}</summary>
+            <summary className="flex cursor-pointer items-center font-semibold max-md:min-h-11">{t("Relatar um problema", "Report a problem")}</summary>
             <form action={complaintAction} className="mt-3 space-y-2">
               <input type="hidden" name="quoteId" value={q.id} />
               <label htmlFor="cs" className="sr-only">{t("Assunto", "Subject")}</label>

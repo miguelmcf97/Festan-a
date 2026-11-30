@@ -28,7 +28,8 @@ const buttonVariants = {
   ghost: "text-ink hover:bg-surface",
   success: "bg-folha text-white hover:opacity-90",
 };
-const buttonSizes = { sm: "h-9 px-4 text-sm", md: "h-11 px-5 text-[0.95rem]", lg: "h-13 px-7 text-base" };
+// No celular os botões têm no mínimo 44px de altura (alvo de toque); no desktop mantêm o tamanho original.
+const buttonSizes = { sm: "h-11 px-4 text-sm md:h-9", md: "h-12 px-5 text-[0.95rem] md:h-11", lg: "h-13 px-7 text-base" };
 type BtnProps = { variant?: keyof typeof buttonVariants; size?: keyof typeof buttonSizes };
 
 export function Button({ variant = "primary", size = "md", className, ...props }: ComponentProps<"button"> & BtnProps) {
@@ -81,7 +82,8 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
   );
 }
 
-const inputCls = "w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-[0.95rem] placeholder:text-ink-soft/60 focus:border-ink focus:outline-none";
+// 16px no celular: abaixo disso o iOS dá zoom ao focar o campo
+const inputCls = "w-full rounded-xl border border-line bg-white px-3.5 py-3 text-[1rem] placeholder:text-ink-soft/60 focus:border-ink focus:outline-none md:py-2.5 md:text-[0.95rem]";
 export function Input(props: ComponentProps<"input">) {
   return <input {...props} className={clsx(inputCls, props.className)} />;
 }
@@ -92,8 +94,8 @@ export function Select(props: ComponentProps<"select">) {
   return <select {...props} className={clsx(inputCls, "pr-8", props.className)} />;
 }
 
-export function Panel({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={clsx("rounded-2xl border border-line bg-white p-5", className)}>{children}</section>;
+export function Panel({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
+  return <section id={id} className={clsx("rounded-2xl border border-line bg-white p-4 sm:p-5", className)}>{children}</section>;
 }
 
 export function EmptyState({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
@@ -108,10 +110,10 @@ export function EmptyState({ title, body, action }: { title: string; body: strin
 
 export function PageTitle({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-3xl font-bold sm:text-4xl">{title}</h1>
-        {subtitle && <p className="mt-1.5 max-w-2xl text-ink-soft">{subtitle}</p>}
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3 md:mb-6 md:gap-4">
+      <div className="min-w-0">
+        <h1 className="text-[1.75rem] font-bold sm:text-4xl">{title}</h1>
+        {subtitle && <p className="mt-1 max-w-2xl text-ink-soft max-md:text-[0.95rem] md:mt-1.5">{subtitle}</p>}
       </div>
       {actions}
     </div>

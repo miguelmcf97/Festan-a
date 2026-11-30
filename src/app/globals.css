@@ -19,10 +19,26 @@
 }
 
 @layer base {
+  /* Altura da barra de navegação inferior (só no celular). Elementos fixos/aderentes usam esta variável. */
+  :root {
+    --tabbar-h: 0px;
+    --header-h: 4rem;
+  }
+  @media (max-width: 767.98px) {
+    :root {
+      --tabbar-h: calc(4rem + env(safe-area-inset-bottom));
+      --header-h: 3.5rem;
+    }
+  }
   html {
     color: var(--color-ink);
     background: #fff;
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    /* âncoras (#orcamento, #proposta…) não ficam escondidas sob o cabeçalho fixo */
+    scroll-padding-top: calc(var(--header-h) + 1rem);
+    scroll-padding-bottom: calc(var(--tabbar-h) + 1rem);
   }
   body {
     font-family: var(--font-sans);
@@ -44,6 +60,26 @@
   }
 }
 
+/* Listas roláveis na horizontal (abas, chips, carrosséis) sem barra visível */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+/* Fundo de rolagem: no celular, rolar uma folha não arrasta a página atrás */
+@utility overscroll-contain-y {
+  overscroll-behavior-y: contain;
+}
+
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@utility animate-sheet-in {
+  animation: sheet-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@utility animate-fade-in {
+  animation: fade-in 0.2s ease-out;
+}
+
 /* Borda recortada (como toalha de festa) — usada só no hero */
 .scallop-bottom {
   --r: 18px;
@@ -57,3 +93,26 @@
 .typing-dot:nth-child(2) { animation-delay: 0.15s; }
 .typing-dot:nth-child(3) { animation-delay: 0.3s; }
 @keyframes blink { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+
+/*
+ * Tabela que vira lista de cards no celular, sem duplicar o HTML (formulários e ids continuam únicos).
+ * Uso: <table class="table-cards">… cada <td data-label="Coluna">. No desktop nada muda.
+ */
+@media (max-width: 767.98px) {
+  .table-cards { display: block; min-width: 0 !important; width: 100%; }
+  .table-cards thead { display: none; }
+  .table-cards tbody { display: flex; flex-direction: column; gap: 0.75rem; border: 0; }
+  .table-cards tbody > tr { display: block; border: 1px solid var(--color-line); border-radius: 1rem; padding: 0.875rem 1rem; background: #fff; }
+  /* variante em duas colunas (rótulo + valor compactos); células largas usam col-span-2 */
+  .table-cards tbody > tr.tc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 0.75rem; }
+  .table-cards tbody > tr > td { display: block; padding: 0.2rem 0 !important; text-align: left !important; border: 0 !important; }
+  .table-cards tbody > tr > td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-ink-soft);
+  }
+  .table-cards tbody > tr > td:empty { display: none; }
+  .table-cards tbody > tr > td > .flex { justify-content: flex-start !important; }
+}

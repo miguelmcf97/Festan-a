@@ -40,7 +40,7 @@ with sync_playwright() as p:
     # Fornecedor responde a solicitação NOVA (seed) com proposta
     logout(page); login(page,"fornecedor@planfest.demo")
     page.screenshot(path=f"{S}/05-painel-fornecedor.png", full_page=True)
-    page.locator("a[href^='/fornecedor/oportunidades/']").first.click(); page.wait_for_url("**/fornecedor/oportunidades/**")
+    page.locator("a[href^='/fornecedor/oportunidades/']:visible").first.click(); page.wait_for_url("**/fornecedor/oportunidades/**")
     opp=page.url.split("?")[0]
     page.fill("#p-a","3.200"); page.fill("#p-d","Uso do espaço das 14h às 19h com área kids, limpeza e segurança."); page.fill("#p-i","Área kids\nLimpeza\n2 seguranças"); page.fill("#p-c","Sinal de 30% na reserva")
     page.get_by_role("button", name="Enviar proposta").click(); page.wait_for_selector("text=Proposta enviada ao cliente")

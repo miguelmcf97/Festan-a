@@ -26,6 +26,8 @@ const nextConfig: NextConfig = {
   // imagem Docker enxuta para a VPS; na Netlify o adaptador oficial cuida do empacotamento
   output: process.env.NETLIFY ? undefined : "standalone",
   poweredByHeader: false,
+  // só no `next dev`: o indicador fica no topo para não cobrir a barra de navegação inferior do celular
+  devIndicators: { position: "top-right" },
   serverExternalPackages: ["postgres", "bcryptjs"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

@@ -18,6 +18,7 @@ import { mediaUrl } from "@/server/services/media";
 import { MAX_PROVIDER_CATEGORIES, MAX_PROVIDER_PHOTOS, myProvider } from "@/server/services/providers";
 import { listActiveCategories } from "@/server/services/search";
 import { addServiceAction, removeMediaAction, removeServiceAction, updateProfileAction } from "../actions";
+import { BackLink } from "@/components/mobile-ui";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -49,13 +50,27 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
   const reais = (c: number | null) => (c != null ? String(c / 100) : "");
 
   return (
-    <div className="mx-auto max-w-4xl px-4 pt-8">
-      <Link href="/fornecedor" className="text-sm font-semibold text-ink-soft hover:text-ink">← {t("Painel", "Dashboard")}</Link>
-      <h1 className="mt-2 text-3xl font-bold">{t("Perfil e serviços", "Profile and services")}</h1>
-      <p className="mb-6 text-ink-soft">{t("Quanto mais completo e atualizado, mais vezes você aparece nas recomendações da IA.", "The more complete and up to date, the more often the AI recommends you.")}</p>
+    <div className="mx-auto max-w-4xl px-4 pt-5 md:pt-8">
+      <div className="hidden md:block"><BackLink href="/fornecedor">{t("Painel", "Dashboard")}</BackLink></div>
+      <h1 className="text-[1.75rem] font-bold md:mt-2 md:text-3xl">{t("Perfil e serviços", "Profile and services")}</h1>
+      <p className="mb-4 text-ink-soft max-md:text-[0.95rem] md:mb-6">{t("Quanto mais completo e atualizado, mais vezes você aparece nas recomendações da IA.", "The more complete and up to date, the more often the AI recommends you.")}</p>
       <Flash {...sp} />
 
-      <Link href="/fornecedor/agenda" className="mb-6 flex items-center gap-4 rounded-2xl border border-line p-4 hover:border-ink">
+      {/* Celular: atalhos para cada seção do formulário longo */}
+      <nav className="sticky top-[var(--header-h)] z-20 -mx-4 mb-4 bg-white/95 px-4 py-2 backdrop-blur md:hidden" aria-label={t("Seções do perfil", "Profile sections")}>
+        <ul className="no-scrollbar flex gap-2 overflow-x-auto">
+          {[
+            ["#dados", t("Dados", "Details")],
+            ["#fotos", t(`Fotos (${photos.length})`, `Photos (${photos.length})`)],
+            ["#servicos", t(`Serviços (${svcs.length})`, `Services (${svcs.length})`)],
+            ["#documento", t("Selo verificado", "Verified badge")],
+          ].map(([href, label]) => (
+            <li key={href} className="shrink-0"><a href={href} className="inline-flex h-10 items-center rounded-full bg-surface px-4 text-sm font-semibold">{label}</a></li>
+          ))}
+        </ul>
+      </nav>
+
+      <Link href="/fornecedor/agenda" className="mb-6 hidden items-center md:flex gap-4 rounded-2xl border border-line p-4 hover:border-ink">
         <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-pitanga-soft text-pitanga"><CalendarDays className="size-5" aria-hidden /></span>
         <span className="flex-1">
           <span className="block font-bold">{t("Agenda", "Calendar")}</span>
@@ -63,7 +78,7 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
         </span>
       </Link>
 
-      <Panel>
+      <Panel id="dados" className="scroll-mt-[calc(var(--header-h)+4rem)]">
         <h2 className="text-xl font-bold">{t("Dados da empresa", "Business details")}</h2>
         {/* KeepForm: se o servidor recusar (ex.: cidade não encontrada), o que foi digitado continua no formulário */}
         <StatefulForm action={updateProfileAction} className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -97,8 +112,8 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
                 <div key={g}>
                   <p className="text-xs font-semibold text-ink-soft">{groupName(g, lang)}</p>
                   {cats.filter((c) => c.group === g).map((c) => (
-                    <label key={c.id} className="mt-1 flex items-center gap-2 text-sm">
-                      <input type="checkbox" name="categoryId" value={c.id} defaultChecked={mineIds.has(c.id)} className="accent-pitanga" />
+                    <label key={c.id} className="mt-1 flex min-h-10 items-center gap-2.5 text-[0.95rem] md:min-h-0 md:gap-2 md:text-sm">
+                      <input type="checkbox" name="categoryId" value={c.id} defaultChecked={mineIds.has(c.id)} className="size-5 accent-pitanga md:size-auto" />
                       {categoryName(c, lang)}
                     </label>
                   ))}
@@ -106,11 +121,14 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
               ))}
             </div>
           </fieldset>
-          <div className="sm:col-span-2"><Button>{t("Salvar perfil", "Save profile")}</Button></div>
+          {/* Celular: o botão salvar acompanha a rolagem enquanto o formulário está na tela */}
+          <div className="sm:col-span-2 max-md:sticky max-md:bottom-[var(--tabbar-h)] max-md:z-10 max-md:-mx-4 max-md:-mb-4 max-md:rounded-b-2xl max-md:border-t max-md:border-line max-md:bg-white/95 max-md:px-4 max-md:py-3 max-md:backdrop-blur">
+            <Button className="max-md:w-full">{t("Salvar perfil", "Save profile")}</Button>
+          </div>
         </StatefulForm>
       </Panel>
 
-      <Panel className="mt-6">
+      <Panel id="fotos" className="mt-6 scroll-mt-[calc(var(--header-h)+4rem)]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold">{t("Fotos", "Photos")}</h2>
@@ -128,7 +146,7 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
                 <img src={mediaUrl(m.id)} alt={t(`Foto ${i + 1} de ${p.tradeName}`, `Photo ${i + 1} of ${p.tradeName}`)} className="aspect-[4/3] w-full object-cover" />
                 <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
                   <span className="text-ink-soft">{i === 0 ? t("Capa", "Cover") : `#${i + 1}`}</span>
-                  <form action={removeMediaAction}><input type="hidden" name="mediaId" value={m.id} /><button className="font-semibold text-ink-soft hover:text-pitanga">{t("Remover", "Remove")}</button></form>
+                  <form action={removeMediaAction}><input type="hidden" name="mediaId" value={m.id} /><button className="min-h-9 px-1 font-semibold text-ink-soft hover:text-pitanga">{t("Remover", "Remove")}</button></form>
                 </div>
               </li>
             ))}
@@ -136,7 +154,7 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
         )}
       </Panel>
 
-      <Panel className="mt-6">
+      <Panel id="documento" className="mt-6 scroll-mt-[calc(var(--header-h)+4rem)]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold">{t("Documento para o selo de verificado", "Document for the verified badge")}</h2>
@@ -162,7 +180,7 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
         <p className="mt-2 text-xs text-ink-soft">{p.verification === "VERIFIED" ? t("Seu perfil já tem o selo de verificado.", "Your profile already has the verified badge.") : t("A equipe confere o documento e o contato antes de conceder o selo.", "The team checks the document and contact details before granting the badge.")}</p>
       </Panel>
 
-      <Panel className="mt-6">
+      <Panel id="servicos" className="mt-6 scroll-mt-[calc(var(--header-h)+4rem)]">
         <h2 className="text-xl font-bold">{t("Serviços e produtos", "Services and products")}</h2>
         {mine.length ? (
           <p className="text-sm text-ink-soft">{t("Suas categorias:", "Your categories:")} <strong className="text-ink">{mine.map((c) => categoryName(c, lang)).join(", ")}</strong></p>
@@ -208,7 +226,7 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
               <Field label={t("Valor máx. (R$)", "Max. price (R$)")} htmlFor="smax"><Input id="smax" name="priceMax" inputMode="decimal" /></Field>
             </div>
             <div className="sm:col-span-2"><Field label={t("Descrição", "Description")} htmlFor="sd"><Input id="sd" name="description" /></Field></div>
-            <div className="sm:col-span-2"><Button size="sm" variant="dark">{t("Adicionar serviço", "Add service")}</Button></div>
+            <div className="sm:col-span-2"><Button size="sm" variant="dark" className="max-md:w-full">{t("Adicionar serviço", "Add service")}</Button></div>
           </form>
         )}
       </Panel>
