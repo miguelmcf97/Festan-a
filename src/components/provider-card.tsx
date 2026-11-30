@@ -14,7 +14,12 @@ export function ProviderCard({ p, action, compact = false }: { p: Card; action?:
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border border-line bg-white">
       <Link href={`/fornecedores/${p.slug}`} className="block" tabIndex={-1} aria-hidden>
-        <ProviderCover tone={p.coverTone} icon={p.categories[0]?.icon ?? "sparkles"} className={compact ? "h-24" : "h-32"} />
+        {p.coverPhotoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={p.coverPhotoUrl} alt="" loading="lazy" className={`w-full object-cover ${compact ? "h-24" : "h-32"}`} />
+        ) : (
+          <ProviderCover tone={p.coverTone} icon={p.categories[0]?.icon ?? "sparkles"} className={compact ? "h-24" : "h-32"} />
+        )}
       </Link>
       <div className="flex flex-1 flex-col gap-2.5 p-4">
         <div className="flex flex-wrap items-center gap-1.5">

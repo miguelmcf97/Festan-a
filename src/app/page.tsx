@@ -6,15 +6,20 @@ import { CategoryIcon, LinkButton } from "@/components/ui";
 import { listActiveCategories, providerCountByCategory, searchProviders } from "@/server/services/search";
 import { categoryName, groupName } from "@/lib/i18n";
 import { getT } from "@/server/i18n";
+import { getAnonKey, getCurrentUser } from "@/server/auth";
+import { getAiUsage } from "@/server/services/ai-usage";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const { lang, t } = await getT();
-  const [cats, counts, featured] = await Promise.all([
+  const user = await getCurrentUser();
+  const anon = user ? null : await getAnonKey(false);
+  const [cats, counts, featured, usage] = await Promise.all([
     listActiveCategories(),
     providerCountByCategory(),
     searchProviders({ verifiedOnly: true, limit: 6, lang }),
+    getAiUsage({ userId: user?.id ?? null, anonKey: anon, role: user?.role }),
   ]);
   const groups = [...new Set(cats.map((c) => c.group))];
 
@@ -37,7 +42,7 @@ export default async function Home() {
               <Link href="/fornecedores" className="font-semibold text-white underline underline-offset-4">{t("Quero encontrar fornecedores", "Find vendors")}</Link>
             </p>
           </div>
-          <HeroPrompt />
+          <HeroPrompt usage={usage} />
         </div>
       </section>
 
@@ -51,15 +56,27 @@ export default async function Home() {
             <div key={g}>
               <h3 className="text-base font-bold text-ink-soft">{groupName(g, lang)}</h3>
               <ul className="mt-3 space-y-1">
-                {cats.filter((c) => c.group === g).map((c) => (
-                  <li key={c.id}>
-                    <Link href={`/fornecedores?categoria=${c.slug}`} className="group flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-surface">
-                      <span className="grid size-9 place-items-center rounded-lg bg-surface group-hover:bg-white"><CategoryIcon name={c.icon} className="size-[18px]" /></span>
-                      <span className="flex-1 text-[0.95rem] font-medium">{categoryName(c, lang)}</span>
-                      <span className="text-xs text-ink-soft">{counts.get(c.id) ?? 0}</span>
-                    </Link>
-                  </li>
-                ))}
+                {cats.filter((c) => c.group === g).map((c) => {
+                  const n = counts.get(c.id) ?? 0;
+                  // Categoria sem fornecedor no catálogo: aparece como "em breve", sem link para uma lista vazia
+                  return (
+                    <li key={c.id}>
+                      {n > 0 ? (
+                        <Link href={`/fornecedores?categoria=${c.slug}`} className="group flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-surface">
+                          <span className="grid size-9 place-items-center rounded-lg bg-surface group-hover:bg-white"><CategoryIcon name={c.icon} className="size-[18px]" /></span>
+                          <span className="flex-1 text-[0.95rem] font-medium">{categoryName(c, lang)}</span>
+                          <span className="text-xs text-ink-soft" aria-label={t(`${n} fornecedores`, `${n} vendors`)}>{n}</span>
+                        </Link>
+                      ) : (
+                        <div className="flex items-center gap-3 rounded-xl px-2 py-2 text-ink-soft">
+                          <span className="grid size-9 place-items-center rounded-lg bg-surface opacity-60"><CategoryIcon name={c.icon} className="size-[18px]" /></span>
+                          <span className="flex-1 text-[0.95rem]">{categoryName(c, lang)}</span>
+                          <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold">{t("em breve", "coming soon")}</span>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           ))}

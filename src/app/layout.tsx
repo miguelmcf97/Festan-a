@@ -5,9 +5,11 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { and, count, eq, isNull } from "drizzle-orm";
 import { Bell } from "lucide-react";
-import { getCurrentUser } from "@/server/auth";
+import { dashboardFor, getCurrentUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { notifications } from "@/server/db/schema";
+import { after } from "next/server";
+import { processBookingReminders } from "@/server/services/quotes";
 import { MobileMenu } from "@/components/mobile-menu";
 import { LangProvider } from "@/components/i18n-client";
 import { LangSwitch } from "@/components/lang-switch";
@@ -28,11 +30,13 @@ export const viewport: Viewport = { themeColor: "#e5384f" };
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   const { lang, t } = await getT();
+  // Avisos de prazo das reservas (sem agendador externo): roda depois da resposta, no máximo a cada 10 min
+  if (user) after(() => processBookingReminders().catch((e) => console.error("[lembretes]", (e as Error).message)));
   const unread = user
     ? (await db.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, user.id), isNull(notifications.readAt))))[0].n
     : 0;
   const isDemoEnv = process.env.APP_ENV !== "production";
-  const dashboard = user?.role === "ADMIN" ? "/admin" : user?.role === "PROVIDER" ? "/fornecedor" : "/painel";
+  const dashboard = user ? dashboardFor(user.role) : "/painel";
 
   const nav = [
     { href: "/planejar", label: t("Planejar com IA", "Plan with AI") },

@@ -68,10 +68,10 @@ with sync_playwright() as p:
     d0=_dt.date.today()+_dt.timedelta(days=40)
     page.fill("#bf",d0.isoformat()); page.fill("#bt",(d0+_dt.timedelta(days=2)).isoformat()); page.get_by_role("button", name="Bloquear período").click(); page.wait_for_selector("text=3 datas bloqueadas")
     page.screenshot(path=f"{S}/11-agenda.png", full_page=True)
-    # Perfil: uma única categoria (rádio) e serviço herda a categoria
-    page.goto(f"{B}/fornecedor/perfil"); assert page.locator("input[name=categoryId]:checked").count()==1; assert page.locator("input[type=checkbox][name=categories]").count()==0
-    assert page.locator("#sc").count()==0
-    print("agenda e categoria única: OK")
+    # Perfil: categorias em caixas de seleção (até 3); com uma categoria, o serviço a herda sem perguntar
+    page.goto(f"{B}/fornecedor/perfil"); assert page.locator("input[type=checkbox][name=categoryId]:checked").count()==1
+    assert page.locator("#scat").count()==0
+    print("agenda e categorias: OK")
     logout(page); login(page,"cliente@planfest.demo"); page.goto(opp.replace("/fornecedor/oportunidades/","/painel/solicitacoes/"))
     expect(page.get_by_text("Contato do fornecedor")).to_be_visible(); print("cliente vê contato liberado após confirmação")
     # Admin
@@ -80,6 +80,8 @@ with sync_playwright() as p:
     # Admin: abas por etapa, ordenadas pela data da solicitação
     page.goto(f"{B}/admin/fornecedores"); page.get_by_role("button", name=re.compile("^Aprovar")).first.click(); page.wait_for_selector("text=aprovado.")
     page.goto(f"{B}/admin/fornecedores?aba=verificar"); n_ver=page.get_by_role("button", name=re.compile("^Verificar")).count()
+    # o selo exige declarar que o documento e o contato foram conferidos (teste de usabilidade 28/11)
+    page.locator("input[name=conferido]").first.check()
     page.get_by_role("button", name=re.compile("^Verificar")).first.click(); page.wait_for_selector("text=recebeu o selo de verificado")
     assert page.get_by_role("button", name=re.compile("^Verificar")).count()==n_ver-1
     page.goto(f"{B}/admin/fornecedores?aba=verificados"); page.get_by_role("button", name=re.compile("^Remover selo")).first.click(); page.wait_for_selector("text=Selo de verificado removido")

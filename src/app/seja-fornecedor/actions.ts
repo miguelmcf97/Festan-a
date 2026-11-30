@@ -49,7 +49,7 @@ export async function providerSignupAction(_: FormState, fd: FormData): Promise<
   const { t } = await getT();
   const raw = Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && k !== "categoryId"));
   const parsed = schema.safeParse(raw);
-  // Regra: um fornecedor atua em uma única categoria
+  // No cadastro escolhe-se a categoria principal; no perfil é possível atuar em até 3 (MAX_PROVIDER_CATEGORIES)
   const picked = fd.getAll("categoryId").map(String).filter(Boolean);
   const category = picked.length === 1 ? (await getActiveCategories()).find((c) => c.id === picked[0]) : undefined;
   const fieldErrors: Record<string, string> = {};

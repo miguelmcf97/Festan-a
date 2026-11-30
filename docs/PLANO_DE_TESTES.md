@@ -89,3 +89,11 @@ Cada nova versão de prompt (`PROMPT_VERSION`) roda o conjunto inteiro antes de 
 - 8 entrevistas moderadas com pais/mães organizando festas na RM (teste da jornada com o protótipo).
 - 8 entrevistas com fornecedores (cadastro, resposta a pedido, proposta).
 - Métricas de sucesso do piloto em `ESTRATEGIA_DE_GO_TO_MARKET.md` §4.
+
+
+## Teste de usabilidade de 28/11/2026 — correções (29/11/2026)
+
+- Unitários: `tests/qa-2026-11-28.test.ts` (leitura tolerante dos dados do evento, extração da mensagem do teste, última mensagem sem oferta, dia da semana × data, pluralização).
+- E2E dos critérios de aceite: `python3 tests/e2e_qa_2026_11_28.py` (servidor rodando + `npm run db:seed`), cobre os 20 itens.
+- Causa do item 1 reproduzida com um simulador da API: (a) a chamada `montar_planejamento` da 1ª mensagem era cortada por `max_tokens = 900`, nada era gravado e o motor devolvia a frase genérica "Atualizei seu planejamento"; (b) um campo fora do formato (data "14/03", convidados "80", preferências em texto) fazia o zod rejeitar a chamada inteira. Correções: 2048 tokens com nova tentativa em 4096; leitura campo a campo; rede de segurança por regras quando a IA não registra nada; frase genérica removida (sem mudança e sem texto = falha que não conta no limite).
+- Prompt `planner-v1.3.0`: rodar a avaliação da §3 com a chave real antes de promover para produção.

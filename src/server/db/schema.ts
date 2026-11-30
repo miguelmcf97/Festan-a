@@ -11,6 +11,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   date,
   doublePrecision,
   index,
@@ -28,6 +29,12 @@ const id = () =>
   text("id")
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID());
+/** Bytes de arquivo (fotos e documentos enviados pelo fornecedor). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
   timestamp("updated_at", { withTimezone: true })
@@ -232,8 +239,8 @@ export const providerCategories = pgTable(
       .notNull()
       .references(() => categories.id, { onDelete: "cascade" }),
   },
-  // Regra de negócio: cada fornecedor atua em UMA categoria (índice único em provider_id).
-  (t) => [primaryKey({ columns: [t.providerId, t.categoryId] }), uniqueIndex("provider_categories_provider_uq").on(t.providerId)],
+  // Regra de negócio: um fornecedor pode atuar em até MAX_PROVIDER_CATEGORIES categorias (validado na aplicação).
+  (t) => [primaryKey({ columns: [t.providerId, t.categoryId] }), index("provider_categories_category_idx").on(t.categoryId)],
 );
 
 export const providerServiceAreas = pgTable(
@@ -280,6 +287,32 @@ export const portfolioItems = pgTable("portfolio_items", {
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: createdAt(),
 });
+
+export const mediaKindEnum = pgEnum("media_kind", ["PHOTO", "DOCUMENT"]);
+
+/**
+ * Arquivos enviados pelo fornecedor, guardados no próprio Postgres (funciona igual na Netlify e na VPS).
+ * PHOTO: galeria pública (card e perfil). DOCUMENT: comprovante para o selo — só o dono e o admin veem.
+ * Fotos são reduzidas no navegador antes do envio (≤ 1600 px, JPEG).
+ */
+export const providerMedia = pgTable(
+  "provider_media",
+  {
+    id: id(),
+    providerId: text("provider_id")
+      .notNull()
+      .references(() => providers.id, { onDelete: "cascade" }),
+    kind: mediaKindEnum("kind").notNull(),
+    contentType: text("content_type").notNull(),
+    bytes: bytea("bytes").notNull(),
+    size: integer("size").notNull(),
+    fileName: text("file_name"),
+    caption: text("caption"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("provider_media_provider_kind_idx").on(t.providerId, t.kind, t.sortOrder)],
+);
 
 export const availability = pgTable(
   "availability",
@@ -385,6 +418,8 @@ export const aiMessages = pgTable(
       .references(() => aiConversations.id, { onDelete: "cascade" }),
     role: aiRoleEnum("role").notNull(),
     content: text("content").notNull(),
+    // Mensagem do cliente que entra no limite de mensagens. Falhas da IA ficam fora (false).
+    countsTowardLimit: boolean("counts_toward_limit").notNull().default(true),
     toolName: text("tool_name"),
     payload: jsonb("payload"),
     inputTokens: integer("input_tokens").notNull().default(0),
@@ -472,6 +507,10 @@ export const bookings = pgTable("bookings", {
     .references(() => providers.id),
   amount: integer("amount").notNull(), // valor acordado — NÃO processado pela plataforma no MVP
   status: bookingStatusEnum("status").notNull().default("PENDING_CONFIRMATION"),
+  // Prazo para o fornecedor confirmar a reserva (SLA) e controle dos avisos já enviados
+  confirmBy: timestamp("confirm_by", { withTimezone: true }),
+  reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
+  overdueNoticeAt: timestamp("overdue_notice_at", { withTimezone: true }),
   confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
   completedAt: timestamp("completed_at", { withTimezone: true }),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
@@ -592,6 +631,7 @@ export const providersRelations = relations(providers, ({ one, many }) => ({
   serviceAreas: many(providerServiceAreas),
   services: many(services),
   portfolio: many(portfolioItems),
+  media: many(providerMedia),
   reviews: many(reviews),
   unavailable: many(availability),
 }));
@@ -613,6 +653,10 @@ export const servicesRelations = relations(services, ({ one }) => ({
 
 export const portfolioRelations = relations(portfolioItems, ({ one }) => ({
   provider: one(providers, { fields: [portfolioItems.providerId], references: [providers.id] }),
+}));
+
+export const providerMediaRelations = relations(providerMedia, ({ one }) => ({
+  provider: one(providers, { fields: [providerMedia.providerId], references: [providers.id] }),
 }));
 
 export const availabilityRelations = relations(availability, ({ one }) => ({

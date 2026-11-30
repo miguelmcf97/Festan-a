@@ -1,16 +1,16 @@
 "use server";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { reaisToCents } from "@/lib/format";
 import { audit, requireUser } from "@/server/auth";
 import { db } from "@/server/db";
-import { availability, providerCategories, providers, services } from "@/server/db/schema";
+import { availability, providerCategories, providerMedia, providers, services } from "@/server/db/schema";
 import { getActiveCategories } from "@/server/services/catalog-cache";
 import { addDays, todayRio } from "@/server/services/agenda";
 import { getT } from "@/server/i18n";
-import { myProvider } from "@/server/services/providers";
+import { MAX_PROVIDER_CATEGORIES, myProvider } from "@/server/services/providers";
 import {
   BusinessRuleError,
   completeBooking,
@@ -131,26 +131,31 @@ export async function updateProfileAction(fd: FormData) {
   let okOverride: string | undefined;
   await run("/fornecedor/perfil", async () => {
     const d = profileSchema.parse(Object.fromEntries([...fd.entries()].filter(([, v]) => v !== "")));
-    // Regra: um fornecedor atua em uma única categoria
-    const picked = fd.getAll("categoryId").map(String).filter(Boolean);
-    const category = picked.length === 1 ? (await getActiveCategories()).find((c) => c.id === picked[0]) : undefined;
-    if (!category) throw new BusinessRuleError(t("Escolha a categoria do seu serviço", "Choose your service category"));
-    const changed = prov.categories[0]?.categoryId !== category.id;
+    // Regra: um fornecedor atua em 1 a MAX_PROVIDER_CATEGORIES categorias
+    const picked = [...new Set(fd.getAll("categoryId").map(String).filter(Boolean))];
+    const active = await getActiveCategories();
+    const chosen = active.filter((c) => picked.includes(c.id));
+    if (!chosen.length) throw new BusinessRuleError(t("Escolha pelo menos uma categoria do seu serviço", "Choose at least one service category"));
+    if (chosen.length > MAX_PROVIDER_CATEGORIES) throw new BusinessRuleError(t(`Escolha no máximo ${MAX_PROVIDER_CATEGORIES} categorias`, `Choose at most ${MAX_PROVIDER_CATEGORIES} categories`));
+    const currentIds = prov.categories.map((c) => c.categoryId);
+    const chosenIds = chosen.map((c) => c.id);
+    const removed = currentIds.filter((id) => !chosenIds.includes(id));
+    const added = chosenIds.filter((id) => !currentIds.includes(id));
     await db.transaction(async (tx) => {
       await tx.update(providers).set({
         tradeName: d.tradeName, shortPitch: d.shortPitch ?? null, description: d.description, phone: d.phone, whatsapp: d.whatsapp ?? null,
         email: d.email, locationId: d.locationId, serviceRadiusKm: d.serviceRadiusKm, minGuests: d.minGuests || null, maxGuests: d.maxGuests || null,
         priceMin: reaisToCents(d.priceMin), priceMax: reaisToCents(d.priceMax), priceNote: d.priceNote ?? null,
       }).where(eq(providers.id, prov.id));
-      if (changed) {
-        await tx.delete(providerCategories).where(eq(providerCategories.providerId, prov.id));
-        await tx.insert(providerCategories).values({ providerId: prov.id, categoryId: category.id });
-        // serviços cadastrados na categoria anterior saem do ar (não são apagados)
-        await tx.update(services).set({ active: false }).where(and(eq(services.providerId, prov.id), ne(services.categoryId, category.id)));
+      if (removed.length) {
+        await tx.delete(providerCategories).where(and(eq(providerCategories.providerId, prov.id), inArray(providerCategories.categoryId, removed)));
+        // serviços das categorias retiradas saem do ar (não são apagados)
+        await tx.update(services).set({ active: false }).where(and(eq(services.providerId, prov.id), notInArray(services.categoryId, chosenIds)));
       }
+      if (added.length) await tx.insert(providerCategories).values(added.map((categoryId) => ({ providerId: prov.id, categoryId }))).onConflictDoNothing();
     });
-    await audit(u.id, "provider.update", "provider", prov.id, changed ? { category: category.slug } : undefined);
-    if (changed) okOverride = t("Perfil atualizado. Serviços da categoria anterior foram desativados.", "Profile updated. Services from the previous category were deactivated.");
+    await audit(u.id, "provider.update", "provider", prov.id, removed.length || added.length ? { categories: chosen.map((c) => c.slug) } : undefined);
+    if (removed.length) okOverride = t("Perfil atualizado. Serviços das categorias retiradas foram desativados.", "Profile updated. Services from the removed categories were deactivated.");
   }, t("Perfil atualizado.", "Profile updated."), () => okOverride);
 }
 
@@ -167,10 +172,13 @@ export async function addServiceAction(fd: FormData) {
       priceMin: z.string().optional(),
       priceMax: z.string().optional(),
       kind: z.enum(["SERVICE", "PRODUCT"]).default("SERVICE"),
+      categoryId: z.string().optional(),
     }).parse(Object.fromEntries([...fd.entries()].filter(([, v]) => v !== "")));
-    // o serviço herda a categoria única do fornecedor
-    const categoryId = prov.categories[0]?.categoryId;
-    if (!categoryId) throw new BusinessRuleError(t("Escolha a categoria do seu serviço no perfil antes de cadastrar serviços.", "Choose your service category in the profile before adding services."));
+    // o serviço fica numa das categorias do fornecedor (com uma só, ela é usada automaticamente)
+    const mine = prov.categories.map((c) => c.categoryId);
+    if (!mine.length) throw new BusinessRuleError(t("Escolha a categoria do seu serviço no perfil antes de cadastrar serviços.", "Choose your service category in the profile before adding services."));
+    const categoryId = d.categoryId && mine.includes(d.categoryId) ? d.categoryId : mine.length === 1 ? mine[0] : null;
+    if (!categoryId) throw new BusinessRuleError(t("Escolha a categoria do serviço", "Choose the service category"));
     await db.insert(services).values({ providerId: prov.id, categoryId, name: d.name, description: d.description ?? null, priceType: d.priceType, priceMin: reaisToCents(d.priceMin), priceMax: reaisToCents(d.priceMax), kind: d.kind });
   }, "Serviço adicionado.");
 }
@@ -182,6 +190,17 @@ export async function removeServiceAction(fd: FormData) {
   await run("/fornecedor/perfil", async () => {
     await db.update(services).set({ active: false }).where(and(eq(services.id, z.string().parse(fd.get("serviceId"))), eq(services.providerId, prov.id)));
   }, "Serviço removido.");
+}
+
+export async function removeMediaAction(fd: FormData) {
+  const u = await requireUser(["PROVIDER"]);
+  const prov = await myProvider(u.id);
+  if (!prov) redirect("/seja-fornecedor");
+  await run("/fornecedor/perfil", async () => {
+    const id = z.string().min(1).parse(fd.get("mediaId"));
+    await db.delete(providerMedia).where(and(eq(providerMedia.id, id), eq(providerMedia.providerId, prov.id)));
+    await audit(u.id, "provider.media.delete", "provider", prov.id, { mediaId: id });
+  }, "Arquivo removido.");
 }
 
 // ───────────── Agenda ─────────────

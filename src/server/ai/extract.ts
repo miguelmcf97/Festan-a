@@ -63,6 +63,9 @@ export function extractEventInfo(text: string, today = new Date()): Extracted {
   const out: Extracted = { serviceKeywords: [], removeKeywords: [] };
 
   for (const [re, type] of TYPE_PATTERNS) if (re.test(t)) { out.type = type; break; }
+  // "aniversário de 6 anos" = festa infantil (idade até 12); "aniversário de 40 anos" continua adulto
+  const age = t.match(/(?:aniversario|niver|festa)\s+(?:de\s+|dos\s+|das\s+)?(\d{1,2})\s+anos\b/);
+  if (age && out.type === "ANIVERSARIO" && Number(age[1]) <= 12) out.type = "ANIVERSARIO_INFANTIL";
 
   const g = t.match(/(\d{1,4})\s*(pessoas|convidados|pax|criancas e adultos|adultos|criancas)/);
   if (g) out.guests = Number(g[1]);
@@ -86,7 +89,7 @@ export function extractEventInfo(text: string, today = new Date()): Extracted {
 
   for (const [slug, kws] of Object.entries(SERVICE_KEYWORDS)) {
     for (const kw of kws) {
-      const neg = new RegExp(`(sem|tirar|retir\\w*|remov\\w*|nao (quero|preciso)( de)?)\\s+(o |a |os |as )?${kw}`);
+      const neg = new RegExp(`(sem|tir(?:a|ar|e)|retir\\w*|remov\\w*|nao (quero|preciso)( de)?)\\s+(o |a |os |as )?${kw}`);
       if (neg.test(t)) { out.removeKeywords.push(slug); break; }
       if (t.includes(kw)) { out.serviceKeywords.push(slug); break; }
     }

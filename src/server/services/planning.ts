@@ -112,6 +112,37 @@ export const DEFAULT_PACKAGES: Record<EventTypeKey, { slug: string; priority: Pr
   ],
 };
 
+/** Serviços que se substituem: se a pessoa escolheu um, não sugerimos o outro. */
+export const SUBSTITUTES: Record<string, string[]> = { churrasco: ["buffet"], "food-trucks": ["buffet"], "sitios-e-chacaras": ["espaco-de-festas"] };
+
+/**
+ * Itens padrão do planejamento para um tipo de festa, respeitando o que a pessoa pediu (desired),
+ * recusou (removed) e se já tem local. Usado pelo modo demonstração e como rede de segurança
+ * quando a IA não monta o plano mesmo com tipo, bairro e convidados conhecidos.
+ */
+export function defaultPlanItems(input: {
+  type: EventTypeKey;
+  desired?: Iterable<string>;
+  removed?: Iterable<string>;
+  hasVenue?: boolean | null;
+  lang?: Lang;
+}): { categoria_slug: string; prioridade: Priority; motivo?: string }[] {
+  const t = makeT(input.lang ?? "pt");
+  const desired = new Set(input.desired ?? []);
+  const removed = new Set(input.removed ?? []);
+  const items: { categoria_slug: string; prioridade: Priority; motivo?: string }[] = [];
+  for (const d of desired) items.push({ categoria_slug: d, prioridade: "ESSENTIAL", motivo: t("Você pediu este serviço", "You asked for this service") });
+  const replaced = new Set([...desired].flatMap((d) => SUBSTITUTES[d] ?? []));
+  for (const p of DEFAULT_PACKAGES[input.type] ?? DEFAULT_PACKAGES.OUTRO) {
+    if (items.some((i) => i.categoria_slug === p.slug) || replaced.has(p.slug)) continue;
+    // Quando a pessoa listou o que quer, o restante do pacote vira sugestão (exceto o local)
+    let prioridade = p.priority;
+    if (desired.size && p.slug !== "espaco-de-festas") prioridade = p.priority === "ESSENTIAL" ? "RECOMMENDED" : "OPTIONAL";
+    items.push({ categoria_slug: p.slug, prioridade, motivo: desired.size ? t("Sugestão comum para este tipo de festa", "Common pick for this type of party") : undefined });
+  }
+  return items.filter((i) => !removed.has(i.categoria_slug) && !(input.hasVenue && i.categoria_slug === "espaco-de-festas"));
+}
+
 const PRIORITY_WEIGHT: Record<Priority, number> = { ESSENTIAL: 1, RECOMMENDED: 0.85, OPTIONAL: 0.7 };
 const PRIORITY_ORDER: Record<Priority, number> = { ESSENTIAL: 0, RECOMMENDED: 1, OPTIONAL: 2 };
 

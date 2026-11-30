@@ -4,7 +4,8 @@ import { desc, eq } from "drizzle-orm";
 import { CalendarDays } from "lucide-react";
 import { QuoteStatus } from "@/components/status";
 import { Alert, Badge, EmptyState, LinkButton, PageTitle, Stars } from "@/components/ui";
-import { eventTypeLabel, formatBRL, formatDate } from "@/lib/format";
+import { eventDateLabel, eventTypeLabel, formatBRL, formatDate, formatDateTime, locationLabel } from "@/lib/format";
+import { bookingDeadline } from "@/lib/quote-rules";
 import { categoryName } from "@/lib/i18n";
 import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
@@ -43,7 +44,7 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
   const [all, next30] = await Promise.all([
     db.query.quoteRequests.findMany({
       where: eq(quoteRequests.providerId, prov.id),
-      with: { event: { with: { location: true } }, category: true, consumer: { columns: { name: true } }, proposals: true },
+      with: { event: { with: { location: true } }, category: true, consumer: { columns: { name: true } }, proposals: { with: { booking: true } } },
       orderBy: desc(quoteRequests.createdAt),
     }),
     providerAgenda(prov.id, today, addDays(today, 29)),
@@ -151,10 +152,17 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{eventTypeLabel(q.event.type, lang)} · {q.event.guests ?? "?"} {t("convidados", "guests")}</p>
                   <p className="text-sm text-ink-soft">
-                    {categoryName(q.category, lang)} · {formatDate(q.event.date, lang)} · {q.event.location?.name ?? t("local a definir", "location to be defined")} · {q.consumer.name.split(" ")[0]}
+                    {categoryName(q.category, lang)} · {eventDateLabel(q.event, lang)} · {locationLabel(q.event.location) ?? t("local a definir", "location to be defined")} · {q.consumer.name.split(" ")[0]}
                     {q.budget != null && ` · ${t("verba", "budget")} ${formatBRL(q.budget)}`}
                   </p>
                 </div>
+                {(() => {
+                  const b = q.proposals.find((p) => p.booking?.status === "PENDING_CONFIRMATION")?.booking;
+                  if (!b) return null;
+                  const dl = bookingDeadline(b);
+                  const late = dl.getTime() < Date.now();
+                  return <Badge tone={late ? "red" : "yellow"}>{late ? t("Prazo de confirmação vencido", "Confirmation overdue") : `${t("Confirmar até", "Confirm by")} ${formatDateTime(dl, lang)}`}</Badge>;
+                })()}
                 {q.viaAi && <Badge>{t("via IA", "via AI")}</Badge>}
                 <QuoteStatus status={q.status} />
               </Link>

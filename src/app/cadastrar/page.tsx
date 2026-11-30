@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SignupForm } from "@/components/auth-forms";
+import { redirect } from "next/navigation";
 import { getT } from "@/server/i18n";
+import { dashboardFor, getCurrentUser, safeNext } from "@/server/auth";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -10,6 +12,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function Cadastrar({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next } = await searchParams;
+  // Já está conectado: vai direto para onde queria ir ou para o painel do seu papel
+  const user = await getCurrentUser();
+  if (user) redirect(safeNext(next) ?? dashboardFor(user.role));
   const { t } = await getT();
   return (
     <div className="mx-auto max-w-md px-4 pt-12">

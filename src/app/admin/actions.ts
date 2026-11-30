@@ -28,6 +28,10 @@ export async function providerDecisionAction(fd: FormData) {
   const back = `/admin/fornecedores?aba=${tab}${order}`;
   const prov = await db.query.providers.findFirst({ where: eq(providers.id, id) });
   if (!prov) done(back, t("Fornecedor não encontrado", "Vendor not found"));
+  if (decision === "VERIFY" && fd.get("conferido") !== "on") {
+    revalidatePath("/admin/fornecedores");
+    redirect(`${back}&erro=${encodeURIComponent(t("Confirme que conferiu o documento e o contato antes de conceder o selo.", "Confirm you checked the document and contact before granting the badge."))}`);
+  }
   const patch: Partial<typeof providers.$inferInsert> = {};
   if (decision === "APPROVE" || decision === "REACTIVATE") patch.status = "APPROVED";
   if (decision === "REJECT") patch.status = "REJECTED";
@@ -35,7 +39,7 @@ export async function providerDecisionAction(fd: FormData) {
   if (decision === "VERIFY") Object.assign(patch, { verification: "VERIFIED", verifiedAt: new Date() });
   if (decision === "UNVERIFY") Object.assign(patch, { verification: "UNVERIFIED", verifiedAt: null });
   await db.update(providers).set(patch).where(eq(providers.id, id));
-  await audit(admin.id, `provider.${decision.toLowerCase()}`, "provider", id);
+  await audit(admin.id, `provider.${decision.toLowerCase()}`, "provider", id, decision === "VERIFY" ? { checked: true } : undefined);
   const msgs: Record<string, [string, string]> = {
     APPROVE: ["Cadastro aprovado", "Seu perfil já aparece no catálogo e nas recomendações da IA."],
     REJECT: ["Cadastro não aprovado", "Revise seus dados e fale com o suporte."],

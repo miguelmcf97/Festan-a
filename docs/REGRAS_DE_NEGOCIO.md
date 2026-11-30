@@ -1,6 +1,6 @@
 # Regras de negócio
 
-> Última revisão: 24/11/2026. Fonte da verdade no código: `src/lib/quote-rules.ts` (estados) e `src/server/services/quotes.ts` (operações).
+> Última revisão: 29/11/2026 (correções do teste de usabilidade de 28/11/2026). Fonte da verdade no código: `src/lib/quote-rules.ts` (estados) e `src/server/services/quotes.ts` (operações).
 
 ## 1. Vocabulário (nunca confundir)
 
@@ -9,7 +9,7 @@
 | **Estimativa** | Faixa de custo calculada pela Planfest para um serviço no planejamento | Nenhum. Sempre rotulada "estimativa de referência" |
 | **Solicitação de orçamento** | Pedido do cliente a um fornecedor, para um evento e uma categoria | Nenhum |
 | **Proposta** | Valor, itens inclusos, condições e validade enviados pelo fornecedor | Vale até a validade; o fornecedor pode substituí-la |
-| **Reserva** | Cliente aceitou a proposta; aguardando o fornecedor confirmar (`booking = PENDING_CONFIRMATION`) | Unilateral |
+| **Reserva** | Cliente aceitou a proposta; aguardando o fornecedor confirmar (`booking = PENDING_CONFIRMATION`) em até **48 h** | Unilateral |
 | **Contratação confirmada** | Fornecedor confirmou a reserva (`booking = CONFIRMED`) | Bilateral; data bloqueada na agenda; contatos liberados |
 | **Concluída** | Fornecedor marcou o serviço como prestado após a data do evento | Libera avaliação |
 
@@ -41,7 +41,7 @@ DECLINED   CANCELLED (fornecedor libera / cliente cancela)   CANCELLED
 | AWAITING_INFO | IN_REVIEW | Cliente | Ao responder a mensagem |
 | NEW, IN_REVIEW, AWAITING_INFO, QUOTED | QUOTED | Fornecedor | Envia proposta (valor > 0, validade futura). Proposta aberta anterior vira WITHDRAWN |
 | QUOTED | PROPOSAL_ACCEPTED | Cliente | Aceita proposta SENT e não expirada → cria booking PENDING_CONFIRMATION; outras propostas abertas da mesma solicitação → REJECTED |
-| PROPOSAL_ACCEPTED | BOOKED | Fornecedor | Confirma → booking CONFIRMED; data marcada BOOKED na agenda |
+| PROPOSAL_ACCEPTED | BOOKED | Fornecedor | Confirma → booking CONFIRMED; data marcada BOOKED na agenda. Prazo: 48 h após o aceite (ver §3.1) |
 | PROPOSAL_ACCEPTED | CANCELLED | Fornecedor | "Não posso atender" com motivo → booking CANCELLED |
 | BOOKED | COMPLETED | Fornecedor | Só a partir da data do evento → booking COMPLETED; cliente convidado a avaliar |
 | Qualquer não final | CANCELLED | Cliente | Com motivo opcional; reservas/contratações abertas canceladas e data liberada |
@@ -49,11 +49,23 @@ DECLINED   CANCELLED (fornecedor libera / cliente cancela)   CANCELLED
 
 Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem transições. Transições inválidas lançam `BusinessRuleError`.
 
+### 3.1 Prazo de confirmação da reserva (SLA)
+
+- Ao aceitar uma proposta, a reserva ganha `confirm_by` = aceite + 48 h (`BOOKING_CONFIRM_HOURS` em `src/lib/quote-rules.ts`).
+- O cliente vê o prazo na solicitação; o fornecedor vê "Confirmar até…" no painel e na oportunidade.
+- Faltando 24 h: lembrete ao fornecedor. Prazo vencido: aviso ao fornecedor e ao cliente (pode aguardar ou cancelar e pedir a outro fornecedor). Cada aviso sai uma vez por reserva.
+- Os avisos rodam depois das páginas (no máximo a cada 10 min por instância) e, na VPS, por `GET /api/cron/lembretes` com `Authorization: Bearer $CRON_SECRET`.
+- Depois do aceite, "Cancelar" fica recolhido ("Precisa desistir?"), exceto com o prazo vencido.
+
+### 3.2 Pagamento
+
+- Nesta fase a Planfest **não processa pagamentos**. Cliente e fornecedor combinam sinal e forma de pagamento diretamente, depois da contratação confirmada (quando os contatos são liberados). O aviso aparece para os dois lados a partir do orçamento enviado, e a IA dá a mesma orientação.
+
 **Primeira resposta:** qualquer ação do fornecedor (análise, pergunta, proposta, mensagem, recusa) registra `first_response_at` — base da taxa de resposta usada no ranking.
 
 ## 4. Busca e recomendação
 
-1. Só fornecedores `APPROVED` aparecem (catálogo e IA).
+1. Só fornecedores **visíveis** aparecem: cadastro `APPROVED` **e** conta do usuário dono `ACTIVE` (`publicProviderWhere` em `src/server/services/providers.ts`). Vale para catálogo, busca, IA, contagens de categoria da home, página pública e criação de solicitações. Categoria sem fornecedor visível aparece na home como "em breve".
 2. Região: atende se o bairro do evento está nas áreas atendidas, é o bairro base, ou está dentro do raio (Haversine, km). Sem bairro informado, não filtra.
 3. Data: exclui fornecedores com a data bloqueada (BLOCKED) ou ocupada (BOOKED).
 4. Capacidade: exclui se `max_guests` < convidados; avisa se `min_guests` > convidados.
@@ -73,11 +85,13 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 
 ## 6. Fornecedores: cadastro, aprovação e verificação
 
-- Cadastro exige CPF ou CNPJ com dígitos verificadores válidos, telefone, **uma única categoria**, bairro base, raio e descrição (≥ 30 caracteres). Entra como `PENDING_REVIEW`.
-- **Um fornecedor, uma categoria** (desde 24/11/2026): garantido no banco por índice único em `provider_categories(provider_id)`. Todo serviço cadastrado herda essa categoria. Ao trocar de categoria no perfil, os serviços da categoria anterior são desativados (não apagados). A migração `0001_one_category_per_provider` manteve, para quem tinha várias, a categoria com mais serviços ativos (empate: a primeira do catálogo).
+- Cadastro exige CPF ou CNPJ com dígitos verificadores válidos, telefone, a **categoria principal**, bairro base, raio e descrição (≥ 30 caracteres). Entra como `PENDING_REVIEW`.
+- **Até 3 categorias por fornecedor** (desde 29/11/2026, a pedido do teste de usabilidade; antes era uma só): escolhidas no perfil (`MAX_PROVIDER_CATEGORIES`). O índice único de `provider_categories(provider_id)` foi removido na migração `0002`. Cada serviço pertence a uma das categorias do fornecedor; ao desmarcar uma categoria, os serviços dela são desativados (não apagados).
+- **Fotos**: até 8 por fornecedor (JPG/PNG/WebP, reduzidas no navegador para ≤ 1600 px), guardadas em `provider_media`. A primeira é a capa do card; todas aparecem na galeria do perfil público.
+- **Documento para o selo**: PDF ou imagem (≤ 5 MB) enviado no perfil; visível só para o dono e o admin (`/api/midia/{id}`), nunca público.
 - **Fila do admin** em `/admin/fornecedores`, por etapa e pela data da solicitação de cadastro (padrão: mais antigas primeiro; dá para inverter): **Aprovar** (aguardando aprovação) → **Verificar** (aprovados sem selo) → **Remover selo** (verificados) → suspensos e rejeitados (reativar).
 - Aprovar = aparece no catálogo e na IA. Rejeitar/suspender = some imediatamente.
-- **Verificado** só após o admin conferir documento e contato. O selo é exibido em cards e perfil; "Não verificado" também é exibido (transparência).
+- **Verificado** só após o admin conferir documento e contato: na aba "Verificar" ele abre o documento enviado e precisa marcar "Conferi…" antes de conceder o selo (registrado na auditoria). O selo é exibido em cards e perfil; "Não verificado" também é exibido (transparência).
 - O documento nunca é exibido publicamente; no admin aparece mascarado.
 
 ## 6.1 Agenda do fornecedor
@@ -112,5 +126,5 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 |---|---|
 | Login | 8 tentativas / 15 min por IP+e-mail |
 | Cadastro | 5 / hora por IP |
-| Mensagens à IA | **3 por cliente no total** (somando conversas; visitante que entra na conta leva o uso junto; mensagem que falha não conta; admin sem limite; ajustável em Administração → Indicadores, 0 desliga). Além disso: 30 / hora por usuário ou visitante; 90 / hora por IP |
+| Mensagens à IA | **3 por cliente no total** (somando conversas; visitante que entra na conta leva o uso junto; mensagem que falha — erro técnico ou nada registrado — não conta (`ai_messages.counts_toward_limit = false`); o saldo aparece na home e no chat antes do envio; sem saldo, a caixa da home fica bloqueada; na última mensagem a IA não faz perguntas nem oferece próximos passos; admin sem limite; ajustável em Administração → Indicadores, 0 desliga). Além disso: 30 / hora por usuário ou visitante; 90 / hora por IP |
 | Solicitações de orçamento | 20 / dia por cliente |

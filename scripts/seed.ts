@@ -45,6 +45,36 @@ const LOCATIONS: [string, string, number, number, string][] = [
   ["Centro", "Nova Iguaçu", -22.7592, -43.451, "Baixada Fluminense"],
   ["Centro", "São João de Meriti", -22.804, -43.372, "Baixada Fluminense"],
   ["Centro", "Belford Roxo", -22.764, -43.399, "Baixada Fluminense"],
+  // ampliação da capital (teste de usabilidade 28/11/2026) — mesma lista da migração 0002
+  ["Flamengo", "Rio de Janeiro", -22.9329, -43.1758, "Zona Sul"],
+  ["Laranjeiras", "Rio de Janeiro", -22.9368, -43.1866, "Zona Sul"],
+  ["Catete", "Rio de Janeiro", -22.9258, -43.177, "Zona Sul"],
+  ["Humaitá", "Rio de Janeiro", -22.9555, -43.199, "Zona Sul"],
+  ["Urca", "Rio de Janeiro", -22.9505, -43.1655, "Zona Sul"],
+  ["Ipanema", "Rio de Janeiro", -22.9838, -43.2045, "Zona Sul"],
+  ["Lagoa", "Rio de Janeiro", -22.9715, -43.2058, "Zona Sul"],
+  ["Jardim Botânico", "Rio de Janeiro", -22.9654, -43.2209, "Zona Sul"],
+  ["Gávea", "Rio de Janeiro", -22.9789, -43.2312, "Zona Sul"],
+  ["São Conrado", "Rio de Janeiro", -22.9988, -43.2618, "Zona Sul"],
+  ["Santa Teresa", "Rio de Janeiro", -22.9205, -43.1885, "Centro"],
+  ["Maracanã", "Rio de Janeiro", -22.9124, -43.2302, "Zona Norte"],
+  ["Andaraí", "Rio de Janeiro", -22.9263, -43.2493, "Zona Norte"],
+  ["Grajaú", "Rio de Janeiro", -22.922, -43.262, "Zona Norte"],
+  ["Engenho Novo", "Rio de Janeiro", -22.905, -43.268, "Zona Norte"],
+  ["Cachambi", "Rio de Janeiro", -22.8908, -43.2774, "Zona Norte"],
+  ["Del Castilho", "Rio de Janeiro", -22.8794, -43.2717, "Zona Norte"],
+  ["Ramos", "Rio de Janeiro", -22.8526, -43.2556, "Zona Norte"],
+  ["Olaria", "Rio de Janeiro", -22.8468, -43.2652, "Zona Norte"],
+  ["Vila da Penha", "Rio de Janeiro", -22.841, -43.31, "Zona Norte"],
+  ["Irajá", "Rio de Janeiro", -22.8297, -43.3285, "Zona Norte"],
+  ["Pavuna", "Rio de Janeiro", -22.809, -43.364, "Zona Norte"],
+  ["Freguesia", "Rio de Janeiro", -22.9395, -43.3412, "Zona Oeste"],
+  ["Taquara", "Rio de Janeiro", -22.922, -43.372, "Zona Oeste"],
+  ["Pechincha", "Rio de Janeiro", -22.931, -43.356, "Zona Oeste"],
+  ["Vargem Grande", "Rio de Janeiro", -22.987, -43.495, "Zona Oeste"],
+  ["Realengo", "Rio de Janeiro", -22.881, -43.432, "Zona Oeste"],
+  ["Santa Cruz", "Rio de Janeiro", -22.919, -43.684, "Zona Oeste"],
+  ["Guaratiba", "Rio de Janeiro", -23.053, -43.588, "Zona Oeste"],
 ];
 
 type Cat = { slug: string; name: string; group: string; icon: string; pgMin?: number; pgMax?: number; fxMin?: number; fxMax?: number; kw: string[] };
@@ -72,7 +102,7 @@ const CATEGORIES: Cat[] = [
   { slug: "sonorizacao", name: "Sonorização", group: "Serviços especializados", icon: "speaker", fxMin: 450, fxMax: 2200, kw: ["som"] },
 ];
 
-// [nome, [categoria única — regra: um fornecedor, uma categoria], bairro (índice LOCATIONS), raio km, preço min, preço max, nota de preço, minG, maxG, verificado, tom, pitch]
+// [nome, [categorias — até 3 por fornecedor], bairro (índice LOCATIONS), raio km, preço min, preço max, nota de preço, minG, maxG, verificado, tom, pitch]
 type P = [string, string[], number, number, number | null, number | null, string | null, number | null, number | null, boolean, string, string];
 const PROVIDERS: P[] = [
   ["Casa Ventania Eventos", ["espaco-de-festas"], 0, 15, 4500, 14000, "Diária com 5h de uso", 40, 180, true, "violet", "Casa de festas com área kids e varanda coberta"],
@@ -94,16 +124,16 @@ const PROVIDERS: P[] = [
   ["Turma da Recreação", ["recreacao"], 5, 30, 600, 2000, "4h com 2 recreadores", null, 80, true, "green", "Recreadores, oficinas e personagens"],
   ["Animarte Personagens", ["personagens"], 12, 35, 350, 1100, null, null, null, false, "purple", "Personagens vivos e contação de histórias"],
   ["DJ Nando Batida", ["dj"], 5, 40, 900, 3000, "5h de som + iluminação básica", null, null, true, "indigo", "DJ para 15 anos, casamentos e formaturas"],
-  ["Sonora Eventos", ["sonorizacao"], 15, 35, 1200, 4500, null, null, null, true, "violet", "Som, luz e DJ em pacote único"],
+  ["Sonora Eventos", ["sonorizacao", "dj"], 15, 35, 1200, 4500, null, null, null, true, "violet", "Som, luz e DJ em pacote único"],
   ["Trio Bossa Leve", ["musica-ao-vivo"], 13, 30, 1800, 4800, null, null, null, false, "teal", "Voz, violão e percussão para cerimônias"],
   ["Clique Mágico Fotografia", ["fotografia"], 5, 40, 1200, 4000, "Cobertura de 4h", null, null, true, "cyan", "Fotografia de festas infantis e 15 anos"],
-  ["Lente Viva Foto e Filme", ["filmagem"], 0, 45, 2200, 8000, "Foto + vídeo em pacote", null, null, true, "slate", "Fotografia e filmagem para casamentos"],
+  ["Lente Viva Foto e Filme", ["filmagem", "fotografia"], 0, 45, 2200, 8000, "Foto + vídeo em pacote", null, null, true, "slate", "Fotografia e filmagem para casamentos"],
   ["Estúdio Retrato Leste", ["fotografia"], 18, 30, 900, 2800, null, null, null, false, "blue", "Cobertura fotográfica de eventos"],
   ["Balão & Arte Decor", ["decoracao"], 7, 25, 450, 3500, "Pegue e monte a partir de R$ 250", null, null, true, "pink", "Decoração com balões e painéis temáticos"],
   ["Ateliê Festa Bonita", ["decoracao"], 0, 30, 1500, 9000, null, null, null, true, "rose", "Decoração completa para 15 anos e casamentos"],
   ["Decora Fácil Pegue e Monte", ["decoracao"], 21, 30, 220, 900, null, null, null, false, "amber", "Kits pegue e monte temáticos"],
   ["Cerimonial Laço de Fita", ["cerimonial"], 13, 40, 2500, 8000, null, null, null, true, "fuchsia", "Assessoria e cerimonial de casamentos e 15 anos"],
-  ["Mesas & Toalhas Rio", ["tendas-e-estruturas"], 8, 30, 300, 4000, null, null, null, false, "stone", "Mesas, cadeiras, toalhas e tendas"],
+  ["Mesas & Toalhas Rio", ["tendas-e-estruturas", "mesas-e-cadeiras"], 8, 30, 300, 4000, null, null, null, false, "stone", "Mesas, cadeiras, toalhas e tendas"],
   ["Carrinho da Alegria", ["pipoca-e-algodao-doce"], 9, 25, 280, 750, "3h de serviço", null, null, false, "yellow", "Pipoca, algodão doce e crepe"],
 ];
 
@@ -215,26 +245,35 @@ async function main() {
     { providerId: created[14].id, date: d(45), status: "BLOCKED" },
   ]);
 
-  // Histórico de contratações concluídas (demo) → avaliações publicadas
-  const comments = [
-    "Atendimento atencioso do começo ao fim, tudo chegou no horário.",
-    "Entregaram exatamente o que foi combinado na proposta.",
-    "Boa comunicação pelo WhatsApp e equipe educada no dia.",
-    "Qualidade muito boa, só atrasou um pouco a montagem.",
-    "Recomendo, os convidados elogiaram bastante.",
-  ];
+  // Histórico de contratações concluídas (demo) → avaliações publicadas.
+  // Texto coerente com a nota; cada avaliação de um mesmo fornecedor vem de um cliente diferente,
+  // e a data é a do evento + 2 dias (nada de "mesmo autor duas vezes no mesmo dia").
+  const COMMENTS: Record<number, string[]> = {
+    5: ["Atendimento atencioso do começo ao fim, tudo chegou no horário.", "Recomendo, os convidados elogiaram bastante.", "Superou o que foi combinado na proposta. Contrataria de novo."],
+    4: ["Entregaram o que foi combinado. Só a montagem atrasou um pouco.", "Boa comunicação pelo WhatsApp e equipe educada no dia.", "Serviço bom, com pequenos ajustes de horário no dia."],
+    3: ["Serviço correto, mas a montagem atrasou e faltou um item combinado.", "Atendeu o básico. A comunicação antes da festa podia ser mais rápida."],
+  };
+  const extraReviewers = await db
+    .insert(s.users)
+    .values(["Carla M.", "João P.", "Fernanda R.", "Lucas T."].map((n, i) => ({ name: `${n} (demo)`, email: `avaliador${i + 1}@planfest.demo`, passwordHash: pw, role: "CONSUMER" as const, lgpdConsentAt: now, isDemo: true })))
+    .returning();
+  const reviewers = [cliente2, cliente, ...extraReviewers];
   for (const [i, prov] of created.entries()) {
     const nReviews = i % 4 === 3 ? 0 : 1 + (i % 3);
     for (let k = 0; k < nReviews; k++) {
-      const consumer = k % 2 === 0 ? cliente2 : cliente;
-      const [ev] = await db.insert(s.events).values({ ownerId: consumer.id, type: "ANIVERSARIO", title: "Evento anterior (demo)", date: d(-40 - k * 20 - i), locationId: prov.locationId, guests: 60, status: "DONE" }).returning();
+      const consumer = reviewers[(i + k) % reviewers.length];
+      const eventDate = d(-40 - k * 20 - i);
+      const reviewedAt = new Date(`${eventDate}T15:00:00-03:00`);
+      reviewedAt.setDate(reviewedAt.getDate() + 2);
+      const [ev] = await db.insert(s.events).values({ ownerId: consumer.id, type: "ANIVERSARIO", title: "Evento anterior (demo)", date: eventDate, locationId: prov.locationId, guests: 60, status: "DONE" }).returning();
       const catId = (await db.query.providerCategories.findFirst({ where: (pc, { eq }) => eq(pc.providerId, prov.id) }))!.categoryId;
       const [qr] = await db.insert(s.quoteRequests).values({ eventId: ev.id, consumerId: consumer.id, providerId: prov.id, categoryId: catId, description: "Solicitação de demonstração", status: "COMPLETED", firstResponseAt: now }).returning();
       const amount = prov.priceMin ?? R(1500);
       const [pr] = await db.insert(s.proposals).values({ quoteRequestId: qr.id, amount, description: "Proposta de demonstração", validUntil: d(-50), status: "ACCEPTED" }).returning();
       const [bk] = await db.insert(s.bookings).values({ proposalId: pr.id, eventId: ev.id, consumerId: consumer.id, providerId: prov.id, amount, status: "COMPLETED", confirmedAt: now, completedAt: now }).returning();
       const rating = [5, 4, 5, 4, 5, 3][(i + k) % 6];
-      await db.insert(s.reviews).values({ bookingId: bk.id, providerId: prov.id, authorId: consumer.id, rating, comment: comments[(i + k) % comments.length], status: "PUBLISHED", moderatedById: admin.id, moderatedAt: now });
+      const pool = COMMENTS[rating];
+      await db.insert(s.reviews).values({ bookingId: bk.id, providerId: prov.id, authorId: consumer.id, rating, comment: pool[(i + k) % pool.length], status: "PUBLISHED", moderatedById: admin.id, moderatedAt: reviewedAt, createdAt: reviewedAt });
     }
   }
   // Recalcula notas
@@ -254,8 +293,8 @@ async function main() {
   await db.insert(s.quoteMessages).values({ quoteRequestId: qrNew[2].id, authorId: created[5].ownerId, kind: "INFO_REQUEST", body: "Oi! O bolo seria de quantos andares? E tem alguma restrição alimentar entre as crianças?" });
 
   await db.insert(s.notifications).values([
-    { userId: cliente.id, type: "PROPOSAL_RECEIVED", title: "Nova proposta recebida", body: "Pula Pula Alegria enviou um orçamento.", link: "/painel" },
-    { userId: fornecedorUser.id, type: "QUOTE_NEW", title: "Nova solicitação de orçamento", body: "Aniversário infantil para 80 pessoas em Jacarepaguá.", link: "/fornecedor" },
+    { userId: cliente.id, type: "PROPOSAL_RECEIVED", title: "Nova proposta recebida", body: "Pula Pula Alegria enviou um orçamento.", link: `/painel/solicitacoes/${qrNew[1].id}` },
+    { userId: fornecedorUser.id, type: "QUOTE_NEW", title: "Nova solicitação de orçamento", body: "Aniversário infantil para 80 pessoas em Jacarepaguá.", link: `/fornecedor/oportunidades/${qrNew[0].id}` },
   ]);
 
   await db.insert(s.platformSettings).values([

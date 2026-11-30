@@ -27,6 +27,7 @@ export function rateLimit(key: string, limit: number, windowMs: number): { ok: b
 export const LIMITS = {
   login: { limit: 8, windowMs: 15 * 60_000 },
   signup: { limit: 5, windowMs: 60 * 60_000 },
+  mediaUpload: { limit: 30, windowMs: 60 * 60_000 },
   aiChat: { limit: 30, windowMs: 60 * 60_000 }, // mensagens/hora por usuário ou visitante
   quoteRequest: { limit: 20, windowMs: 24 * 60 * 60_000 },
 } as const;

@@ -6,6 +6,7 @@ import { ProviderCard } from "@/components/provider-card";
 import { Alert, Button, CategoryIcon, LinkButton, Textarea } from "@/components/ui";
 import { eventTypeLabel, formatBRL, formatDate, priorityLabel } from "@/lib/format";
 import { categoryName, type T } from "@/lib/i18n";
+import { weekdayMismatch } from "@/lib/weekday";
 import { useLang } from "@/components/i18n-client";
 import type { AiUsage } from "@/server/services/ai-usage";
 import type { ChatOutput } from "@/server/ai/agent";
@@ -20,12 +21,14 @@ type Selected = { provider: Card; categorySlug: string; categoryName: string; bu
 
 export function PlannerChat({
   initialQuery,
+  unsentQuery,
   initial,
   user,
   engineNotice,
   initialUsage,
 }: {
   initialQuery: string | null;
+  unsentQuery?: string | null; // texto que chegou da home quando o limite já tinha acabado (não é descartado em silêncio)
   initial: { conversationId: string; eventId: string; messages: Msg[]; event: EventSnap; plan: Plan } | null;
   user: { name: string; role: string } | null;
   engineNotice: string | null;
@@ -71,7 +74,10 @@ export function PlannerChat({
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
         if (data.usage) setUsage(data.usage);
-        if (data.code === "AI_LIMIT") setMessages((m) => m.slice(0, -1));
+        if (data.code === "AI_LIMIT") {
+          setMessages((m) => m.slice(0, -1));
+          throw new Error(`${data.error} ${t("Mensagem não enviada:", "Message not sent:")} “${msg}”`);
+        }
         throw new Error(data.error ?? t("Não foi possível enviar a mensagem.", "Could not send the message."));
       }
       // Lê os eventos linha a linha: status, trechos de texto, resultado final
@@ -107,6 +113,7 @@ export function PlannerChat({
       if (!conversationId) window.history.replaceState(null, "", `/planejar?c=${final.conversationId}`);
     } catch (e) {
       setError((e as Error).message);
+      setInput((cur) => cur || msg); // o texto volta para a caixa: nada é descartado sem aviso
     } finally {
       setSending(false);
       setLiveText("");
@@ -146,6 +153,14 @@ export function PlannerChat({
                     `You have ${usage.remaining} of ${usage.limit} ${usage.limit === 1 ? "message" : "messages"} with the assistant. Share as much as you can at once.`,
                   )}
             </p>
+          )}
+          {unsentQuery && (
+            <div className="mt-3">
+              <Alert tone="warn">
+                {t("Sua mensagem não foi enviada porque as mensagens com a assistente acabaram:", "Your message was not sent because you have no messages left with the assistant:")}
+                <span className="mt-1 block whitespace-pre-line italic">“{unsentQuery}”</span>
+              </Alert>
+            </div>
           )}
           {engineNotice && <p className="mt-2 inline-block rounded-lg bg-maracuja-soft px-3 py-1 text-xs font-medium text-[#6b4800]">{engineNotice}</p>}
         </div>
@@ -278,19 +293,27 @@ export function PlannerChat({
             </Button>
           </form>
           )}
+          {!limitReached && usage.remaining !== null && (
+            <p className={`mt-1.5 text-xs ${usage.remaining === 1 ? "font-semibold text-pitanga-dark" : "text-ink-soft"}`} aria-live="polite">
+              {usage.remaining === 1
+                ? t("Esta é sua última mensagem com a assistente: conte tudo o que faltar.", "This is your last message with the assistant: include everything that is missing.")
+                : t(`Restam ${usage.remaining} mensagens com a assistente.`, `${usage.remaining} messages left with the assistant.`)}
+            </p>
+          )}
         </div>
       </section>
 
       <aside className="hidden lg:block">
         <div className="sticky top-20 max-h-[calc(100dvh-6rem)] space-y-4 overflow-y-auto pb-4 pr-1">
           <EventSummary event={event} />
-          {plan ? <PlanView t={t} lang={lang} plan={plan} /> : <p className="rounded-2xl border border-dashed border-line p-5 text-sm text-ink-soft">{t("O planejamento aparece aqui assim que eu tiver o tipo de festa, o bairro e o número de convidados.", "The plan shows up here as soon as I know the type of party, the neighborhood and the number of guests.")}</p>}
+          {plan ? <PlanView t={t} lang={lang} plan={plan} /> : <PlanPlaceholder event={event} />}
         </div>
       </aside>
 
       {dialog && eventId && (
         <QuoteDialog
           eventId={eventId}
+          eventDate={event?.data ?? null}
           conversationId={conversationId}
           selected={[...selected.values()]}
           loggedIn={Boolean(user)}
@@ -301,6 +324,22 @@ export function PlannerChat({
         />
       )}
     </div>
+  );
+}
+
+/** Enquanto não há plano, diz exatamente o que falta (tipo, bairro e convidados; o orçamento é opcional). */
+function PlanPlaceholder({ event }: { event: EventSnap | null }) {
+  const { t } = useLang();
+  const missing = event
+    ? [event.tipo === "OUTRO" && t("o tipo de festa", "the type of party"), !event.local_reconhecido && t("o bairro", "the neighborhood"), !event.convidados && t("o número de convidados", "the number of guests")].filter((x): x is string => Boolean(x))
+    : [];
+  const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${t("e", "and")} ${xs[xs.length - 1]}`);
+  return (
+    <p className="rounded-2xl border border-dashed border-line p-5 text-sm text-ink-soft">
+      {event && missing.length
+        ? t(`Para montar o planejamento, falta informar ${list(missing)}. O orçamento é opcional.`, `To build the plan, I still need ${list(missing)}. The budget is optional.`)
+        : t("O planejamento aparece aqui assim que eu tiver o tipo de festa, o bairro e o número de convidados. O orçamento é opcional.", "The plan shows up here as soon as I know the type of party, the neighborhood and the number of guests. The budget is optional.")}
+    </p>
   );
 }
 
@@ -383,15 +422,16 @@ export function PlanView({ plan, t, lang }: { plan: PlanLike; t: T; lang: "pt" |
 }
 
 function QuoteDialog({
-  eventId, conversationId, selected, loggedIn, isConsumer, onClose, onRemove, onDone,
+  eventId, eventDate, conversationId, selected, loggedIn, isConsumer, onClose, onRemove, onDone,
 }: {
-  eventId: string; conversationId: string | null; selected: Selected[]; loggedIn: boolean; isConsumer: boolean;
+  eventId: string; eventDate: string | null; conversationId: string | null; selected: Selected[]; loggedIn: boolean; isConsumer: boolean;
   onClose: () => void; onRemove: (id: string) => void; onDone: () => void;
 }) {
   const [description, setDescription] = useState("");
   const [result, setResult] = useState<{ ok: boolean; msg: string; needsLogin?: boolean } | null>(null);
   const [pending, start] = useTransition();
-  const { t } = useLang();
+  const { lang, t } = useLang();
+  const wdWarning = weekdayMismatch(description, eventDate, lang);
   const next = `/planejar${conversationId ? `?c=${conversationId}` : ""}`;
 
   useEffect(() => {
@@ -466,6 +506,7 @@ function QuoteDialog({
               <Textarea id="qd-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={5} className="mt-1.5" />
               <p className="mt-1 text-xs text-ink-soft">{t("Os fornecedores selecionados recebem estes dados do evento e seu nome. Seu telefone não é exibido.", "The selected vendors receive these event details and your name. Your phone number is not shown.")}</p>
             </div>
+            {wdWarning && <Alert tone="warn">{wdWarning}</Alert>}
             {result && !result.ok && <Alert tone="error">{result.msg}</Alert>}
             <Button type="submit" disabled={pending || selected.length === 0} className="w-full">
               {pending ? t("Enviando…", "Sending…") : t(`Enviar ${selected.length} ${selected.length === 1 ? "solicitação" : "solicitações"}`, `Send ${selected.length} ${selected.length === 1 ? "request" : "requests"}`)}

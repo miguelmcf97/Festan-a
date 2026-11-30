@@ -4,12 +4,15 @@ import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { BookingStatus, Flash, QuoteStatus } from "@/components/status";
 import { Button, DemoBadge, Input, Panel, Select, Textarea } from "@/components/ui";
-import { formatBRL, formatDate, formatDateTime } from "@/lib/format";
+import { eventDateLabel, formatBRL, formatDate, formatDateTime, locationLabel } from "@/lib/format";
+import { PaymentNotice } from "@/components/payment-notice";
+import { bookingDeadline } from "@/lib/quote-rules";
 import { categoryName } from "@/lib/i18n";
 import { getT } from "@/server/i18n";
 import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { quoteRequests } from "@/server/db/schema";
+import { markNotificationsReadFor } from "@/server/services/quotes";
 import { acceptProposalAction, cancelQuoteAction, complaintAction, consumerMessageAction, rejectProposalAction, reviewAction } from "../../actions";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -32,12 +35,19 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
     },
   });
   if (!q) notFound();
+  await markNotificationsReadFor(user.id, `/painel/solicitacoes/${q.id}`);
   const sp = await searchParams;
   const booking = q.proposals.find((p) => p.booking)?.booking ?? null;
   const closed = ["COMPLETED", "CANCELLED", "DECLINED"].includes(q.status);
   // Contato direto liberado somente após contratação confirmada
   const showContact = booking && (booking.status === "CONFIRMED" || booking.status === "COMPLETED");
   const canCancel = ["NEW", "IN_REVIEW", "AWAITING_INFO", "QUOTED", "PROPOSAL_ACCEPTED", "BOOKED"].includes(q.status);
+  const pending = booking?.status === "PENDING_CONFIRMATION";
+  const deadline = pending ? bookingDeadline(booking) : null;
+  const overdue = deadline ? deadline.getTime() < Date.now() : false;
+  // Depois do aceite, cancelar fica discreto — a não ser que o fornecedor tenha perdido o prazo
+  const cancelLowKey = ["PROPOSAL_ACCEPTED", "BOOKED"].includes(q.status) && !overdue;
+  const showPayment = ["QUOTED", "PROPOSAL_ACCEPTED", "BOOKED", "COMPLETED"].includes(q.status);
 
   return (
     <div className="mx-auto max-w-4xl px-4 pt-8">
@@ -83,7 +93,7 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
                       </div>
                     )}
                     {p.status === "SENT" && q.status === "QUOTED" && (
-                      <p className="mt-2 text-xs text-ink-soft">{t("Ao aceitar, a data fica reservada e o fornecedor confirma a contratação. Pagamentos são combinados diretamente com o fornecedor nesta versão.", "When you accept, the date is reserved and the vendor confirms the booking. In this version, payment is arranged directly with the vendor.")}</p>
+                      <p className="mt-2 text-xs text-ink-soft">{t("Ao aceitar, a data fica reservada e o fornecedor tem até 48 horas para confirmar a contratação.", "When you accept, the date is reserved and the vendor has up to 48 hours to confirm the booking.")}</p>
                     )}
                   </li>
                 ))}
@@ -91,9 +101,19 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
             </Panel>
           )}
 
-          {booking?.status === "PENDING_CONFIRMATION" && (
-            <p className="rounded-xl bg-maracuja-soft p-4 text-sm text-[#6b4800]">{t("Você aceitou a proposta. A contratação ainda", "You accepted the proposal. The booking is")} <strong>{t("não está confirmada", "not confirmed yet")}</strong>: {t("aguardando o fornecedor confirmar.", "waiting for the vendor to confirm.")}</p>
+          {pending && deadline && (
+            <div className={`rounded-xl p-4 text-sm ${overdue ? "bg-pitanga-soft text-pitanga-dark" : "bg-maracuja-soft text-[#6b4800]"}`} role="status">
+              <p>
+                {t("Você aceitou a proposta. A contratação ainda", "You accepted the proposal. The booking is")} <strong>{t("não está confirmada", "not confirmed yet")}</strong>: {t("aguardando o fornecedor confirmar.", "waiting for the vendor to confirm.")}
+              </p>
+              <p className="mt-1 font-semibold">
+                {overdue
+                  ? t(`O prazo para o fornecedor confirmar venceu em ${formatDateTime(deadline, lang)}. Já enviamos um lembrete. Você pode aguardar ou cancelar e pedir orçamento a outro fornecedor.`, `The vendor's deadline to confirm passed on ${formatDateTime(deadline, lang)}. We already sent a reminder. You can wait or cancel and ask another vendor for a quote.`)
+                  : t(`O fornecedor tem até ${formatDateTime(deadline, lang)} para confirmar ou liberar a data.`, `The vendor has until ${formatDateTime(deadline, lang)} to confirm or release the date.`)}
+              </p>
+            </div>
           )}
+          {showPayment && <PaymentNotice who="consumer" />}
 
           {booking?.status === "COMPLETED" && !booking.review && (
             <Panel>
@@ -142,8 +162,8 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
           <Panel>
             <h2 className="font-bold">{t("Evento", "Event")}</h2>
             <dl className="mt-2 space-y-1 text-sm">
-              <div><dt className="inline text-ink-soft">{t("Data", "Date")}: </dt><dd className="inline">{formatDate(q.event.date, lang)}</dd></div>
-              <div><dt className="inline text-ink-soft">{t("Local", "Location")}: </dt><dd className="inline">{q.event.location ? `${q.event.location.name}, ${q.event.location.city}` : t("a definir", "to be defined")}</dd></div>
+              <div><dt className="inline text-ink-soft">{t("Data", "Date")}: </dt><dd className="inline">{eventDateLabel(q.event, lang)}</dd></div>
+              <div><dt className="inline text-ink-soft">{t("Local", "Location")}: </dt><dd className="inline">{locationLabel(q.event.location) ?? t("a definir", "to be defined")}</dd></div>
               <div><dt className="inline text-ink-soft">{t("Convidados", "Guests")}: </dt><dd className="inline">{q.event.guests ?? "—"}</dd></div>
             </dl>
           </Panel>
@@ -153,7 +173,7 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
               <p className="mt-2 text-sm">{q.provider.whatsapp ?? q.provider.phone}<br />{q.provider.email}</p>
             </Panel>
           )}
-          {canCancel && (
+          {canCancel && !cancelLowKey && (
             <Panel>
               <h2 className="font-bold">{t("Cancelar solicitação", "Cancel request")}</h2>
               <form action={cancelQuoteAction} className="mt-2 space-y-2">
@@ -163,6 +183,20 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
                 <Button size="sm" variant="outline" className="w-full">{t("Cancelar solicitação", "Cancel request")}</Button>
               </form>
             </Panel>
+          )}
+          {canCancel && cancelLowKey && (
+            <details className="rounded-2xl border border-line p-4 text-sm">
+              <summary className="cursor-pointer text-ink-soft">{t("Precisa desistir?", "Need to back out?")}</summary>
+              <p className="mt-2 text-xs text-ink-soft">
+                {t("Você já aceitou a proposta. Cancelar libera a data do fornecedor e encerra esta solicitação.", "You already accepted the proposal. Cancelling frees the vendor's date and closes this request.")}
+              </p>
+              <form action={cancelQuoteAction} className="mt-2 space-y-2">
+                <input type="hidden" name="quoteId" value={q.id} />
+                <label htmlFor="reason" className="sr-only">{t("Motivo", "Reason")}</label>
+                <Input id="reason" name="reason" placeholder={t("Motivo (opcional)", "Reason (optional)")} />
+                <Button size="sm" variant="ghost" className="w-full">{t("Cancelar mesmo assim", "Cancel anyway")}</Button>
+              </form>
+            </details>
           )}
           <details className="rounded-2xl border border-line p-4 text-sm">
             <summary className="cursor-pointer font-semibold">{t("Relatar um problema", "Report a problem")}</summary>
@@ -180,3 +214,4 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
     </div>
   );
 }
+

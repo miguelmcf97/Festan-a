@@ -47,7 +47,7 @@ export function ProviderSignupForm({
         </div>
         <div>
           <p className="text-sm font-semibold" id="cat-label">{t("Categoria do seu serviço", "Your service category")}</p>
-          <p className="text-xs text-ink-soft">{t("Escolha uma. Cada fornecedor atua em uma única categoria.", "Pick one. Each vendor works in a single category.")}</p>
+          <p className="text-xs text-ink-soft">{t("Escolha a principal. Depois, no seu perfil, você pode atuar em até 3 categorias.", "Pick your main one. Later, in your profile, you can work in up to 3 categories.")}</p>
           {fe.categories && <p className="text-xs font-medium text-pitanga-dark">{fe.categories}</p>}
           <div className="mt-2 grid gap-4 sm:grid-cols-2" role="radiogroup" aria-labelledby="cat-label">
             {groups.map((g) => (

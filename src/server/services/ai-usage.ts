@@ -35,7 +35,7 @@ export async function getAiUsage(who: { userId: string | null; anonKey: string |
           .select({ n: count() })
           .from(aiMessages)
           .innerJoin(aiConversations, eq(aiConversations.id, aiMessages.conversationId))
-          .where(and(owner, eq(aiMessages.role, "USER")))
+          .where(and(owner, eq(aiMessages.role, "USER"), eq(aiMessages.countsTowardLimit, true)))
           .then((r) => r[0]?.n ?? 0)
       : Promise.resolve(0),
   ]);

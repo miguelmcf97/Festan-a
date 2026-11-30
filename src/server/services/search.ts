@@ -2,8 +2,10 @@ import "server-only";
 import { makeT, type Lang } from "@/lib/i18n";
 import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { haversineKm } from "@/lib/geo";
+import { plural } from "@/lib/plural";
 import { db } from "../db";
 import { getActiveCategories, getActiveLocations } from "./catalog-cache";
+import { publicProviderWhere } from "./providers";
 import {
   availability,
   categories,
@@ -31,6 +33,7 @@ export type ProviderCard = {
   shortPitch: string | null;
   description: string;
   coverTone: string;
+  coverPhotoUrl: string | null; // primeira foto enviada pelo fornecedor
   categories: { slug: string; name: string; icon: string }[];
   location: { name: string; city: string };
   distanceKm: number | null;
@@ -75,7 +78,7 @@ export async function searchProviders(p: SearchParams): Promise<SearchResult> {
     if (categoryIds.length === 0) return { providers: [], excluded: { unavailable: 0, outOfArea: 0, capacity: 0 }, totalCandidates: 0 };
   }
 
-  const conditions = [eq(providers.status, "APPROVED")];
+  const conditions = [publicProviderWhere()];
   if (p.verifiedOnly) conditions.push(eq(providers.verification, "VERIFIED"));
   if (categoryIds) {
     conditions.push(
@@ -96,6 +99,8 @@ export async function searchProviders(p: SearchParams): Promise<SearchResult> {
       location: true,
       categories: { with: { category: true } },
       serviceAreas: true,
+      // só o id da primeira foto (os bytes ficam no banco e são servidos por /api/midia/{id})
+      media: { columns: { id: true }, where: (m, { eq }) => eq(m.kind, "PHOTO"), orderBy: (m, { asc }) => [asc(m.sortOrder)], limit: 1 },
     },
     limit: 500,
   });
@@ -163,7 +168,7 @@ export async function searchProviders(p: SearchParams): Promise<SearchResult> {
     }
 
     if (r.verification === "VERIFIED") reasons.push(t("Fornecedor verificado pela Planfest", "Vendor verified by Planfest"));
-    if (r.reviewCount > 0 && r.avgRating != null) reasons.push(t(`Nota ${r.avgRating.toFixed(1)} em ${r.reviewCount} avaliação(ões) de contratações`, `Rated ${r.avgRating.toFixed(1)} in ${r.reviewCount} review(s) from bookings`));
+    if (r.reviewCount > 0 && r.avgRating != null) reasons.push(t(`Nota ${r.avgRating.toFixed(1).replace(".", ",")} em ${plural(r.reviewCount, "avaliação", "avaliações")} de contratações`, `Rated ${r.avgRating.toFixed(1)} in ${plural(r.reviewCount, "review", "reviews", "en-US")} from bookings`));
 
     // Pontuação: nota com suavização bayesiana, proximidade, verificação, resposta, preço
     const prior = 4.2, weight = 3;
@@ -182,6 +187,7 @@ export async function searchProviders(p: SearchParams): Promise<SearchResult> {
       shortPitch: r.shortPitch,
       description: r.description,
       coverTone: r.coverTone,
+      coverPhotoUrl: r.media[0] ? `/api/midia/${r.media[0].id}` : null,
       categories: r.categories.map((c) => ({ slug: c.category.slug, name: c.category.name, icon: c.category.icon })),
       location: { name: r.location.name, city: r.location.city },
       distanceKm,
@@ -220,7 +226,7 @@ export async function providerCountByCategory() {
     .select({ categoryId: providerCategories.categoryId, n: sql<number>`count(*)::int` })
     .from(providerCategories)
     .innerJoin(providers, eq(providers.id, providerCategories.providerId))
-    .where(eq(providers.status, "APPROVED"))
+    .where(publicProviderWhere())
     .groupBy(providerCategories.categoryId);
   return new Map(rows.map((r) => [r.categoryId, r.n]));
 }

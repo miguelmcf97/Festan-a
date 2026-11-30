@@ -71,11 +71,27 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   return { id: u.id, name: u.name, email: u.email, role: u.role };
 }
 
-/** Exige login (e opcionalmente um papel). Redireciona para /entrar se não houver sessão. */
+/** Painel inicial de cada papel. */
+export function dashboardFor(role: Role): string {
+  return role === "ADMIN" ? "/admin" : role === "PROVIDER" ? "/fornecedor" : "/painel";
+}
+
+/** `next` interno e seguro (evita redirecionar para outro site). */
+export function safeNext(next: string | null | undefined): string | null {
+  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : null;
+}
+
+const DASHBOARD_ROOTS = /^\/(painel|fornecedor|admin)\/?$/;
+
+/**
+ * Exige login (e opcionalmente um papel). Sem sessão → /entrar.
+ * Papel errado num painel inicial (/painel, /fornecedor, /admin) → painel do próprio papel;
+ * em outras páginas → /acesso-negado.
+ */
 export async function requireUser(roles?: Role[], next?: string): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) redirect(`/entrar${next ? `?next=${encodeURIComponent(next)}` : ""}`);
-  if (roles && !roles.includes(user.role)) redirect("/acesso-negado");
+  if (roles && !roles.includes(user.role)) redirect(next && DASHBOARD_ROOTS.test(next) ? dashboardFor(user.role) : "/acesso-negado");
   return user;
 }
 

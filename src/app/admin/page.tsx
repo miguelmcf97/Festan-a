@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { sql } from "drizzle-orm";
 import { Flash } from "@/components/status";
 import { Button, Input, PageTitle, Panel } from "@/components/ui";
+import Link from "next/link";
 import { formatBRL } from "@/lib/format";
+import { plural } from "@/lib/plural";
 import { db } from "@/server/db";
 import { getT } from "@/server/i18n";
 import { getAiMessageLimit } from "@/server/services/ai-usage";
@@ -14,37 +16,49 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 export const dynamic = "force-dynamic";
 
-async function kpis() {
+/** Indicadores. Com `real = true`, dados de demonstração (is_demo) ficam fora de todas as contas. */
+async function kpis(real: boolean) {
+  const on = (frag: ReturnType<typeof sql>) => (real ? frag : sql``);
+  const realUser = (col: ReturnType<typeof sql>) => on(sql`AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = ${col} AND u.is_demo)`);
+  const realProv = (col: ReturnType<typeof sql>) => on(sql`AND NOT EXISTS (SELECT 1 FROM providers p WHERE p.id = ${col} AND p.is_demo)`);
+  const q = sql.raw;
+  const realQuote = sql`${realUser(q("q.consumer_id"))} ${realProv(q("q.provider_id"))}`;
+  const realBooking = sql`${realUser(q("b.consumer_id"))} ${realProv(q("b.provider_id"))}`;
   const r = await db.execute<Record<string, number>>(sql`
     SELECT
-      (SELECT count(*)::int FROM users WHERE role='CONSUMER') AS consumers,
-      (SELECT count(*)::int FROM users WHERE role='CONSUMER' AND created_at > now() - interval '30 days') AS consumers30,
-      (SELECT count(*)::int FROM providers) AS providers,
-      (SELECT count(*)::int FROM providers WHERE status='APPROVED') AS providers_approved,
-      (SELECT count(*)::int FROM providers WHERE status='PENDING_REVIEW') AS providers_pending,
-      (SELECT count(DISTINCT provider_id)::int FROM quote_requests WHERE first_response_at > now() - interval '30 days') AS providers_active,
-      (SELECT count(*)::int FROM quote_requests WHERE created_at > now() - interval '30 days') AS quotes30,
-      (SELECT count(*)::int FROM quote_requests WHERE created_at > now() - interval '30 days' AND first_response_at IS NOT NULL) AS quotes30_responded,
-      (SELECT count(*)::int FROM quote_requests WHERE created_at > now() - interval '30 days' AND via_ai) AS quotes30_ai,
-      (SELECT count(*)::int FROM bookings WHERE status IN ('CONFIRMED','COMPLETED')) AS bookings,
-      (SELECT count(*)::int FROM bookings WHERE status='PENDING_CONFIRMATION') AS reservations,
-      (SELECT coalesce(sum(amount),0)::bigint FROM bookings WHERE status IN ('CONFIRMED','COMPLETED')) AS gmv,
-      (SELECT count(DISTINCT event_id)::int FROM quote_requests) AS events_with_quotes,
-      (SELECT count(DISTINCT event_id)::int FROM bookings WHERE status IN ('CONFIRMED','COMPLETED')) AS events_booked,
-      (SELECT count(*)::int FROM ai_conversations) AS conversations,
-      (SELECT count(*)::int FROM ai_conversations c WHERE EXISTS (SELECT 1 FROM quote_requests q WHERE q.event_id = c.event_id)) AS conversations_converted,
-      (SELECT coalesce(sum(cost_micro_usd),0)::bigint FROM ai_conversations) AS ai_cost_micro,
-      (SELECT count(*)::int FROM ai_messages WHERE role='USER') AS ai_user_messages,
-      (SELECT count(*)::int FROM reviews WHERE status='PENDING') AS reviews_pending,
-      (SELECT count(*)::int FROM complaints WHERE status IN ('OPEN','IN_REVIEW')) AS complaints_open
+      (SELECT count(*)::int FROM users WHERE role='CONSUMER' ${on(sql`AND NOT is_demo`)}) AS consumers,
+      (SELECT count(*)::int FROM users WHERE role='CONSUMER' AND created_at > now() - interval '30 days' ${on(sql`AND NOT is_demo`)}) AS consumers30,
+      (SELECT count(*)::int FROM providers WHERE true ${on(sql`AND NOT is_demo`)}) AS providers,
+      (SELECT count(*)::int FROM providers WHERE status='APPROVED' ${on(sql`AND NOT is_demo`)}) AS providers_approved,
+      (SELECT count(*)::int FROM providers WHERE status='PENDING_REVIEW' ${on(sql`AND NOT is_demo`)}) AS providers_pending,
+      (SELECT count(DISTINCT provider_id)::int FROM quote_requests q WHERE first_response_at > now() - interval '30 days' ${realQuote}) AS providers_active,
+      (SELECT count(*)::int FROM quote_requests q WHERE created_at > now() - interval '30 days' ${realQuote}) AS quotes30,
+      (SELECT count(*)::int FROM quote_requests q WHERE created_at > now() - interval '30 days' AND first_response_at IS NOT NULL ${realQuote}) AS quotes30_responded,
+      (SELECT count(*)::int FROM quote_requests q WHERE created_at > now() - interval '30 days' AND via_ai ${realQuote}) AS quotes30_ai,
+      (SELECT count(*)::int FROM bookings b WHERE status IN ('CONFIRMED','COMPLETED') ${realBooking}) AS bookings,
+      (SELECT count(*)::int FROM bookings b WHERE status='PENDING_CONFIRMATION' ${realBooking}) AS reservations,
+      (SELECT coalesce(sum(amount),0)::bigint FROM bookings b WHERE status IN ('CONFIRMED','COMPLETED') ${realBooking}) AS gmv,
+      (SELECT count(DISTINCT event_id)::int FROM quote_requests q WHERE true ${realQuote}) AS events_with_quotes,
+      (SELECT count(DISTINCT event_id)::int FROM bookings b WHERE status IN ('CONFIRMED','COMPLETED') ${realBooking}) AS events_booked,
+      (SELECT count(*)::int FROM ai_conversations c WHERE true ${realUser(q("c.user_id"))}) AS conversations,
+      (SELECT count(*)::int FROM ai_conversations c WHERE EXISTS (SELECT 1 FROM quote_requests q WHERE q.event_id = c.event_id) ${realUser(q("c.user_id"))}) AS conversations_converted,
+      (SELECT coalesce(sum(cost_micro_usd),0)::bigint FROM ai_conversations c WHERE true ${realUser(q("c.user_id"))}) AS ai_cost_micro,
+      (SELECT count(*)::int FROM ai_messages m JOIN ai_conversations c ON c.id = m.conversation_id WHERE m.role='USER' ${realUser(q("c.user_id"))}) AS ai_user_messages,
+      (SELECT count(*)::int FROM reviews r WHERE status='PENDING' ${realProv(q("r.provider_id"))}) AS reviews_pending,
+      (SELECT count(*)::int FROM complaints x WHERE status IN ('OPEN','IN_REVIEW') ${realUser(q("x.reporter_id"))}) AS complaints_open
   `);
   return r[0] as Record<string, number>;
 }
 
-export default async function AdminHome({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
+const usd = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
+const usdEn = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
+
+export default async function AdminHome({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; demo?: string }> }) {
   const sp = await searchParams;
-  const { t } = await getT();
-  const [k, aiLimit] = await Promise.all([kpis(), getAiMessageLimit()]);
+  const { lang, t } = await getT();
+  const real = sp.demo === "0";
+  const [k, aiLimit] = await Promise.all([kpis(real), getAiMessageLimit()]);
+  const pl = (n: number, pt: [string, string], en: [string, string]) => (lang === "en" ? plural(Number(n), en[0], en[1], "en-US") : plural(Number(n), pt[0], pt[1]));
   const pct = (a: number, b: number) => (b ? `${Math.round((Number(a) / Number(b)) * 100)}%` : "—");
   const setting = await db.query.platformSettings.findFirst({ where: (s, { eq }) => eq(s.key, "monetization") });
   const commission = Number((setting?.value as { commissionRate?: number } | undefined)?.commissionRate ?? 0);
@@ -63,9 +77,9 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       title: t("Demanda", "Demand"),
       items: [
         { label: t("Clientes cadastrados", "Registered customers"), value: String(k.consumers), hint: t(`${k.consumers30} nos últimos 30 dias`, `${k.consumers30} in the last 30 days`) },
-        { label: t("Conversas com a IA", "AI conversations"), value: String(k.conversations), hint: t(`${k.ai_user_messages} mensagens de clientes`, `${k.ai_user_messages} customer messages`) },
+        { label: t("Conversas com a IA", "AI conversations"), value: String(k.conversations), hint: pl(k.ai_user_messages, ["mensagem de cliente", "mensagens de clientes"], ["customer message", "customer messages"]) },
         { label: t("Conversa → solicitação", "Conversation → request"), value: pct(k.conversations_converted, k.conversations), hint: t("conversas cujo evento gerou pedido", "conversations whose event produced a request") },
-        { label: t("Solicitações (30 dias)", "Requests (30 days)"), value: String(k.quotes30), hint: t(`${k.quotes30_ai} originadas pela IA`, `${k.quotes30_ai} started by the AI`) },
+        { label: t("Solicitações (30 dias)", "Requests (30 days)"), value: String(k.quotes30), hint: pl(k.quotes30_ai, ["originada pela IA", "originadas pela IA"], ["started by the AI", "started by the AI"]) },
       ],
     },
     {
@@ -73,10 +87,10 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       items: [
         { label: t("Taxa de resposta (30 dias)", "Response rate (30 days)"), value: pct(k.quotes30_responded, k.quotes30) },
         { label: t("Evento → contratação", "Event → booking"), value: pct(k.events_booked, k.events_with_quotes) },
-        { label: t("Contratações confirmadas", "Confirmed bookings"), value: String(k.bookings), hint: t(`${k.reservations} reservas aguardando confirmação`, `${k.reservations} reservations waiting for confirmation`) },
+        { label: t("Contratações confirmadas", "Confirmed bookings"), value: String(k.bookings), hint: pl(k.reservations, ["reserva aguardando confirmação", "reservas aguardando confirmação"], ["reservation waiting for confirmation", "reservations waiting for confirmation"]) },
         { label: t("Volume contratado (GMV)", "Booked volume (GMV)"), value: formatBRL(Number(k.gmv)), hint: t("declarado nas propostas; não processado pela Planfest", "stated in proposals; not processed by Planfest") },
         { label: t("Receita da plataforma", "Platform revenue"), value: formatBRL(Math.round(Number(k.gmv) * commission)), hint: commission ? t(`comissão ${commission * 100}%`, `${commission * 100}% commission`) : t("monetização desligada na fase de lançamento", "monetization off during launch") },
-        { label: t("Custo de IA acumulado", "Accumulated AI cost"), value: `US$ ${(Number(k.ai_cost_micro) / 1e6).toFixed(2)}` },
+        { label: t("Custo de IA acumulado", "Accumulated AI cost"), value: (lang === "en" ? usdEn : usd).format(Number(k.ai_cost_micro) / 1e6) },
       ],
     },
     {
@@ -91,7 +105,16 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
   return (
     <>
       <Flash ok={sp.ok} erro={sp.erro} />
-      <PageTitle title={t("Indicadores do marketplace", "Marketplace metrics")} subtitle={t("Inclui dados de demonstração enquanto o ambiente não for de produção.", "Includes demo data while the environment is not production.")} />
+      <PageTitle
+        title={t("Indicadores do marketplace", "Marketplace metrics")}
+        subtitle={real ? t("Sem dados de demonstração: só usuários, fornecedores e pedidos reais.", "Without demo data: only real users, vendors and requests.") : t("Inclui dados de demonstração (contas e fornecedores marcados como demo).", "Includes demo data (accounts and vendors flagged as demo).")}
+        actions={
+          <div className="flex items-center gap-1 rounded-full bg-surface p-1 text-sm" role="group" aria-label={t("Dados de demonstração", "Demo data")}>
+            <Link href="/admin" aria-current={!real ? "true" : undefined} className={`rounded-full px-3 py-1.5 font-semibold ${!real ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>{t("Com dados demo", "With demo data")}</Link>
+            <Link href="/admin?demo=0" aria-current={real ? "true" : undefined} className={`rounded-full px-3 py-1.5 font-semibold ${real ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>{t("Só dados reais", "Real data only")}</Link>
+          </div>
+        }
+      />
       <Panel className="mb-8">
         <h2 className="text-xl font-bold">{t("Assistente de IA", "AI assistant")}</h2>
         <p className="mt-1 text-sm text-ink-soft">
