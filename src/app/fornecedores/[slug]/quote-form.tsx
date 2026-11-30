@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { KeepForm } from "@/components/keep-form";
 import { useActionState, useState } from "react";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { eventTypeOptions } from "@/lib/format";
@@ -37,7 +38,7 @@ export function QuoteForm({
       </div>
     );
   return (
-    <form action={action} className="space-y-4">
+    <KeepForm action={action} className="space-y-4">
       <input type="hidden" name="providerId" value={providerId} />
       <Field label={t("Serviço", "Service")} htmlFor="q-cat">
         <Select id="q-cat" name="categoryId" required defaultValue={categories.length === 1 ? categories[0].id : ""}>
@@ -100,6 +101,6 @@ export function QuoteForm({
       {state?.error && <Alert tone="error">{msg(state.error, lang)}</Alert>}
       <Button type="submit" className="w-full" disabled={pending}>{pending ? t("Enviando…", "Sending…") : t("Enviar solicitação de orçamento", "Send quote request")}</Button>
       <p className="text-xs text-ink-soft">{t("Sem compromisso: o fornecedor responde com uma proposta, e você decide se aceita.", "No commitment: the vendor replies with a proposal and you decide whether to accept.")}</p>
-    </form>
+    </KeepForm>
   );
 }

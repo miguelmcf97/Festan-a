@@ -1,0 +1,90 @@
+import "server-only";
+import { and, eq } from "drizzle-orm";
+import { haversineKm } from "@/lib/geo";
+import { slugify } from "@/lib/format";
+import { db } from "../db";
+import { locations } from "../db/schema";
+import { findMunicipality, muniLabel, normPlace, tidyNeighborhood, type Municipality } from "./br-cities";
+export { findMunicipality, muniLabel, normPlace, searchMunicipalities } from "./br-cities";
+
+/**
+ * Bairro e cidade digitados livremente pelo fornecedor (qualquer lugar do Brasil).
+ * - A cidade é conferida contra os 5.570 municípios do IBGE (com UF), que dão as coordenadas do centro.
+ * - O bairro é livre. Se coincidir com um bairro da lista de referência da praça, reaproveitamos esse local
+ *   (mantém a busca por bairro do cliente funcionando); senão, tentamos localizar o bairro
+ *   (OpenStreetMap/Nominatim) e, se não der, usamos o centro do município.
+ */
+
+/** Localiza o bairro no OpenStreetMap (Nominatim). Melhor esforço: 3,5 s de limite e resultado perto do município. */
+async function geocodeNeighborhood(neighborhood: string, m: Municipality): Promise<{ lat: number; lng: number } | null> {
+  if ((process.env.GEOCODER ?? "nominatim") === "off") return null;
+  try {
+    const url = new URL("https://nominatim.openstreetmap.org/search");
+    url.searchParams.set("format", "jsonv2");
+    url.searchParams.set("limit", "1");
+    url.searchParams.set("countrycodes", "br");
+    url.searchParams.set("q", `${neighborhood}, ${m.name}, ${m.uf}, Brasil`);
+    const res = await fetch(url, {
+      headers: { "User-Agent": `Planfest/1.0 (${process.env.APP_URL ?? "https://festan-a.netlify.app"})`, "Accept-Language": "pt-BR" },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return null;
+    const [hit] = (await res.json()) as { lat: string; lon: string }[];
+    if (!hit) return null;
+    const p = { lat: Number(hit.lat), lng: Number(hit.lon) };
+    // descarta homônimos longe do município (municípios grandes como o Rio têm ~70 km de ponta a ponta)
+    return Number.isFinite(p.lat) && haversineKm(p, m) <= 60 ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+export type ResolvedLocation = { ok: true; id: string; label: string } | { ok: false; field: "city" | "neighborhood"; error: [string, string] };
+
+/** Converte bairro + cidade digitados em um registro de `locations` (reaproveita o que já existe). */
+export async function resolveProviderLocation(input: { neighborhood?: string | null; city?: string | null }): Promise<ResolvedLocation> {
+  const cityIn = (input.city ?? "").trim();
+  const nbIn = (input.neighborhood ?? "").trim().replace(/\s+/g, " ");
+  if (!cityIn) return { ok: false, field: "city", error: ["Informe a cidade", "Enter the city"] };
+  const found = findMunicipality(cityIn);
+  if (!found.ok) {
+    if (found.reason === "ambiguous") {
+      const ex = found.options!.slice(0, 3).map(muniLabel).join(", ");
+      return { ok: false, field: "city", error: [`Há mais de uma cidade com esse nome. Informe o estado, ex.: ${ex}`, `There is more than one city with this name. Add the state, e.g. ${ex}`] };
+    }
+    return { ok: false, field: "city", error: [`Não encontramos a cidade “${cityIn}”. Confira a grafia e escolha uma das sugestões (ex.: Niterói - RJ)`, `We could not find the city “${cityIn}”. Check the spelling and pick a suggestion (e.g. Niterói - RJ)`] };
+  }
+  const m = found.muni;
+  if (nbIn.length < 2 || nbIn.length > 60) return { ok: false, field: "neighborhood", error: ["Informe o bairro (ex.: Centro)", "Enter the neighborhood (e.g. Centro)"] };
+
+  // 1) Bairro da lista de referência da praça (mesma cidade e UF)
+  const curated = await db
+    .select({ id: locations.id, name: locations.name, city: locations.city })
+    .from(locations)
+    .where(and(eq(locations.curated, true), eq(locations.state, m.uf)));
+  const sameCity = curated.filter((l) => normPlace(l.city) === normPlace(m.name));
+  const hit = sameCity.find((l) => normPlace(l.name) === normPlace(nbIn));
+  if (hit) return { ok: true, id: hit.id, label: `${hit.name} — ${m.name}/${m.uf}` };
+
+  // 2) Local já criado por outro fornecedor
+  const name = tidyNeighborhood(nbIn);
+  const slug = slugify(`${name} ${m.name} ${m.uf}`);
+  const existing = await db.query.locations.findFirst({ where: eq(locations.slug, slug), columns: { id: true } });
+  if (existing) return { ok: true, id: existing.id, label: `${name} — ${m.name}/${m.uf}` };
+
+  // 3) Novo local: coordenadas do bairro, ou o centro do município
+  const geo = await geocodeNeighborhood(name, m);
+  await db
+    .insert(locations)
+    .values({ name, city: m.name, state: m.uf, slug, lat: geo?.lat ?? m.lat, lng: geo?.lng ?? m.lng, curated: false, ibgeCode: m.ibge, precision: geo ? "NEIGHBORHOOD" : "CITY", active: true })
+    .onConflictDoNothing({ target: locations.slug });
+  const row = await db.query.locations.findFirst({ where: eq(locations.slug, slug), columns: { id: true } });
+  return { ok: true, id: row!.id, label: `${name} — ${m.name}/${m.uf}` };
+}
+
+/** Valores para preencher os campos a partir de um local salvo. */
+export function locationToInputs(l: { name: string; city: string; state: string } | null | undefined): { neighborhood: string; city: string } {
+  if (!l) return { neighborhood: "", city: "" };
+  // Na lista de referência, municípios sem bairro aparecem com o próprio nome da cidade (ex.: "Maricá")
+  return { neighborhood: l.name === l.city ? "Centro" : l.name, city: `${l.city} - ${l.state}` };
+}

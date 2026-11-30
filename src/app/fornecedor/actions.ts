@@ -11,6 +11,7 @@ import { getActiveCategories } from "@/server/services/catalog-cache";
 import { addDays, todayRio } from "@/server/services/agenda";
 import { getT } from "@/server/i18n";
 import { MAX_PROVIDER_CATEGORIES, myProvider } from "@/server/services/providers";
+import { resolveProviderLocation } from "@/server/services/locations";
 import {
   BusinessRuleError,
   completeBooking,
@@ -114,7 +115,6 @@ const profileSchema = z.object({
   phone: z.string().trim().min(8).max(20),
   whatsapp: z.string().trim().max(20).optional(),
   email: z.string().trim().email(),
-  locationId: z.string().min(1),
   serviceRadiusKm: z.coerce.number().int().min(1).max(150),
   minGuests: z.coerce.number().int().min(0).max(5000).optional(),
   maxGuests: z.coerce.number().int().min(0).max(5000).optional(),
@@ -123,13 +123,14 @@ const profileSchema = z.object({
   priceNote: z.string().trim().max(120).optional(),
 });
 
-export async function updateProfileAction(fd: FormData) {
+/** Devolve { error } sem redirecionar: assim o formulário mantém o que foi digitado. */
+export async function updateProfileAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string } | undefined> {
   const u = await requireUser(["PROVIDER"]);
   const prov = await myProvider(u.id);
   if (!prov) redirect("/seja-fornecedor");
   const { t } = await getT();
   let okOverride: string | undefined;
-  await run("/fornecedor/perfil", async () => {
+  try {
     const d = profileSchema.parse(Object.fromEntries([...fd.entries()].filter(([, v]) => v !== "")));
     // Regra: um fornecedor atua em 1 a MAX_PROVIDER_CATEGORIES categorias
     const picked = [...new Set(fd.getAll("categoryId").map(String).filter(Boolean))];
@@ -137,6 +138,9 @@ export async function updateProfileAction(fd: FormData) {
     const chosen = active.filter((c) => picked.includes(c.id));
     if (!chosen.length) throw new BusinessRuleError(t("Escolha pelo menos uma categoria do seu serviço", "Choose at least one service category"));
     if (chosen.length > MAX_PROVIDER_CATEGORIES) throw new BusinessRuleError(t(`Escolha no máximo ${MAX_PROVIDER_CATEGORIES} categorias`, `Choose at most ${MAX_PROVIDER_CATEGORIES} categories`));
+    // Bairro e cidade livres (qualquer lugar do Brasil)
+    const loc = await resolveProviderLocation({ neighborhood: String(fd.get("neighborhood") ?? ""), city: String(fd.get("city") ?? "") });
+    if (!loc.ok) throw new BusinessRuleError(t(...loc.error));
     const currentIds = prov.categories.map((c) => c.categoryId);
     const chosenIds = chosen.map((c) => c.id);
     const removed = currentIds.filter((id) => !chosenIds.includes(id));
@@ -144,7 +148,7 @@ export async function updateProfileAction(fd: FormData) {
     await db.transaction(async (tx) => {
       await tx.update(providers).set({
         tradeName: d.tradeName, shortPitch: d.shortPitch ?? null, description: d.description, phone: d.phone, whatsapp: d.whatsapp ?? null,
-        email: d.email, locationId: d.locationId, serviceRadiusKm: d.serviceRadiusKm, minGuests: d.minGuests || null, maxGuests: d.maxGuests || null,
+        email: d.email, locationId: loc.id, serviceRadiusKm: d.serviceRadiusKm, minGuests: d.minGuests || null, maxGuests: d.maxGuests || null,
         priceMin: reaisToCents(d.priceMin), priceMax: reaisToCents(d.priceMax), priceNote: d.priceNote ?? null,
       }).where(eq(providers.id, prov.id));
       if (removed.length) {
@@ -156,7 +160,13 @@ export async function updateProfileAction(fd: FormData) {
     });
     await audit(u.id, "provider.update", "provider", prov.id, removed.length || added.length ? { categories: chosen.map((c) => c.slug) } : undefined);
     if (removed.length) okOverride = t("Perfil atualizado. Serviços das categorias retiradas foram desativados.", "Profile updated. Services from the removed categories were deactivated.");
-  }, t("Perfil atualizado.", "Profile updated."), () => okOverride);
+  } catch (e) {
+    if (e instanceof BusinessRuleError) return { error: e.message };
+    if (e instanceof z.ZodError) return { error: e.issues[0].message };
+    throw e;
+  }
+  revalidatePath("/fornecedor/perfil");
+  redirect(`/fornecedor/perfil?ok=${encodeURIComponent(okOverride ?? t("Perfil atualizado.", "Profile updated."))}`);
 }
 
 export async function addServiceAction(fd: FormData) {

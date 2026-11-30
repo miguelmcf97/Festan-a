@@ -181,6 +181,12 @@ export const locations = pgTable("locations", {
   lng: doublePrecision("lng").notNull(),
   zone: text("zone"),
   active: boolean("active").notNull().default(true),
+  // curated = lista de referência da praça (filtros do cliente e IA). Locais digitados pelo
+  // fornecedor no cadastro (qualquer bairro/cidade do Brasil) entram com curated = false.
+  curated: boolean("curated").notNull().default(true),
+  ibgeCode: text("ibge_code"),
+  // NEIGHBORHOOD = coordenadas do bairro; CITY = centro do município (bairro não localizado)
+  precision: text("precision").notNull().default("NEIGHBORHOOD"),
 });
 
 // ───────────────────────────── Prestadores ─────────────────────────────

@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { eventTypeLabel, formatBRL } from "@/lib/format";
 import { makeT, type Lang, type T } from "@/lib/i18n";
 import { db } from "../db";
@@ -42,7 +42,7 @@ export class RulesEngine implements PlannerEngine {
     }
     let locationName: string | undefined = ex.locationHint;
     if (!locationName) {
-      const all = await db.select({ id: locations.id, name: locations.name, city: locations.city }).from(locations).where(eq(locations.active, true));
+      const all = await db.select({ id: locations.id, name: locations.name, city: locations.city }).from(locations).where(and(eq(locations.active, true), eq(locations.curated, true)));
       locationName = findLocationInText(msgNorm, all) ?? undefined;
     }
 

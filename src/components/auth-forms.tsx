@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { KeepForm } from "./keep-form";
 import { useActionState } from "react";
 import { loginAction, signupAction } from "@/app/auth-actions";
 import { Alert, Button, Field, Input } from "./ui";
@@ -10,7 +11,7 @@ export function LoginForm({ next }: { next?: string }) {
   const [state, action, pending] = useActionState(loginAction, undefined);
   const { lang, t } = useLang();
   return (
-    <form action={action} className="space-y-4">
+    <KeepForm action={action} className="space-y-4">
       <input type="hidden" name="next" value={next ?? ""} />
       <Field label={t("E-mail", "Email")} htmlFor="email"><Input id="email" name="email" type="email" autoComplete="email" required /></Field>
       <Field label={t("Senha", "Password")} htmlFor="password"><Input id="password" name="password" type="password" autoComplete="current-password" required /></Field>
@@ -19,7 +20,7 @@ export function LoginForm({ next }: { next?: string }) {
       <p className="text-center text-sm text-ink-soft">
         {t("Ainda não tem conta?", "No account yet?")} <Link href={`/cadastrar${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-semibold text-pitanga">{t("Criar conta", "Create account")}</Link>
       </p>
-    </form>
+    </KeepForm>
   );
 }
 
@@ -28,7 +29,7 @@ export function SignupForm({ next }: { next?: string }) {
   const { lang, t } = useLang();
   const fe = Object.fromEntries(Object.entries(state?.fieldErrors ?? {}).map(([k, v]) => [k, msg(v, lang)]));
   return (
-    <form action={action} className="space-y-4">
+    <KeepForm action={action} className="space-y-4">
       <input type="hidden" name="next" value={next ?? ""} />
       <Field label={t("Seu nome", "Your name")} htmlFor="name" error={fe.name}><Input id="name" name="name" autoComplete="name" required /></Field>
       <Field label={t("E-mail", "Email")} htmlFor="email" error={fe.email}><Input id="email" name="email" type="email" autoComplete="email" required /></Field>
@@ -48,6 +49,6 @@ export function SignupForm({ next }: { next?: string }) {
       <p className="text-center text-sm text-ink-soft">
         {t("Já tem conta?", "Already have an account?")} <Link href={`/entrar${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-semibold text-pitanga">{t("Entrar", "Sign in")}</Link>
       </p>
-    </form>
+    </KeepForm>
   );
 }

@@ -3,6 +3,9 @@ import Link from "next/link";
 import { and, asc, eq } from "drizzle-orm";
 import { CalendarDays, FileText } from "lucide-react";
 import { MediaUploader } from "@/components/media-uploader";
+import { StatefulForm } from "@/components/stateful-form";
+import { LocationFields } from "@/components/location-fields";
+import { locationToInputs } from "@/server/services/locations";
 import { Flash } from "@/components/status";
 import { Alert, Button, Field, Input, LinkButton, Panel, Select, Textarea } from "@/components/ui";
 import { formatRange } from "@/lib/format";
@@ -13,7 +16,7 @@ import { providerMedia, services } from "@/server/db/schema";
 import { getT } from "@/server/i18n";
 import { mediaUrl } from "@/server/services/media";
 import { MAX_PROVIDER_CATEGORIES, MAX_PROVIDER_PHOTOS, myProvider } from "@/server/services/providers";
-import { listActiveCategories, listLocations } from "@/server/services/search";
+import { listActiveCategories } from "@/server/services/search";
 import { addServiceAction, removeMediaAction, removeServiceAction, updateProfileAction } from "../actions";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -26,9 +29,9 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
   const p = await myProvider(user.id);
   if (!p) return null;
   const { lang, t } = await getT();
-  const [cats, locs, svcs, media] = await Promise.all([
+  const locIn = locationToInputs(p.location);
+  const [cats, svcs, media] = await Promise.all([
     listActiveCategories(),
-    listLocations(),
     db.query.services.findMany({ where: and(eq(services.providerId, p.id), eq(services.active, true)), with: { category: true } }),
     // sem os bytes: só o necessário para listar
     db
@@ -62,18 +65,15 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
 
       <Panel>
         <h2 className="text-xl font-bold">{t("Dados da empresa", "Business details")}</h2>
-        <form action={updateProfileAction} className="mt-4 grid gap-4 sm:grid-cols-2">
+        {/* KeepForm: se o servidor recusar (ex.: cidade não encontrada), o que foi digitado continua no formulário */}
+        <StatefulForm action={updateProfileAction} className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field label={t("Nome fantasia", "Business name")} htmlFor="tn"><Input id="tn" name="tradeName" defaultValue={p.tradeName} required /></Field>
           <Field label={t("Frase curta", "Short tagline")} htmlFor="sp"><Input id="sp" name="shortPitch" defaultValue={p.shortPitch ?? ""} maxLength={120} /></Field>
           <div className="sm:col-span-2"><Field label={t("Descrição", "Description")} htmlFor="ds"><Textarea id="ds" name="description" defaultValue={p.description} required rows={5} /></Field></div>
           <Field label={t("Telefone", "Phone")} htmlFor="ph"><Input id="ph" name="phone" defaultValue={p.phone} required /></Field>
           <Field label="WhatsApp" htmlFor="wa"><Input id="wa" name="whatsapp" defaultValue={p.whatsapp ?? ""} /></Field>
           <Field label={t("E-mail comercial", "Business email")} htmlFor="em"><Input id="em" name="email" type="email" defaultValue={p.email} required /></Field>
-          <Field label={t("Bairro base", "Base neighborhood")} htmlFor="lc">
-            <Select id="lc" name="locationId" defaultValue={p.locationId}>
-              {locs.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.city})</option>)}
-            </Select>
-          </Field>
+          <LocationFields defaultNeighborhood={locIn.neighborhood} defaultCity={locIn.city} />
           <Field label={t("Raio de atendimento (km)", "Service radius (km)")} htmlFor="rk"><Input id="rk" name="serviceRadiusKm" type="number" min={1} max={150} defaultValue={p.serviceRadiusKm} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t("Mín. convidados", "Min. guests")} htmlFor="mg"><Input id="mg" name="minGuests" type="number" min={0} defaultValue={p.minGuests ?? ""} /></Field>
@@ -107,7 +107,7 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
             </div>
           </fieldset>
           <div className="sm:col-span-2"><Button>{t("Salvar perfil", "Save profile")}</Button></div>
-        </form>
+        </StatefulForm>
       </Panel>
 
       <Panel className="mt-6">

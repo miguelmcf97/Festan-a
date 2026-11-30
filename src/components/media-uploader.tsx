@@ -7,7 +7,7 @@ import { useLang } from "./i18n-client";
 const MAX_SIDE = 1600;
 
 /** Reduz a foto no navegador (≤ 1600 px, JPEG) antes do envio: upload rápido e banco enxuto. */
-async function shrink(file: File): Promise<Blob> {
+export async function shrink(file: File): Promise<Blob> {
   if (!file.type.startsWith("image/")) return file;
   try {
     const bmp = await createImageBitmap(file);
@@ -23,6 +23,18 @@ async function shrink(file: File): Promise<Blob> {
   }
 }
 
+/** Envia um arquivo para /api/fornecedor/midia (fotos são reduzidas antes). Devolve a mensagem de erro, se houver. */
+export async function uploadMedia(f: File, kind: "PHOTO" | "DOCUMENT"): Promise<string | null> {
+  const body = new FormData();
+  const blob = kind === "PHOTO" ? await shrink(f) : f;
+  body.append("file", blob, blob === f ? f.name : f.name.replace(/\.\w+$/, "") + ".jpg");
+  body.append("kind", kind);
+  const res = await fetch("/api/fornecedor/midia", { method: "POST", body }).catch(() => null);
+  if (res?.ok) return null;
+  const data = res ? await res.json().catch(() => ({})) : {};
+  return (data as { error?: string }).error ?? "upload";
+}
+
 export function MediaUploader({ kind, disabled, label, hint }: { kind: "PHOTO" | "DOCUMENT"; disabled?: boolean; label: string; hint?: string }) {
   const router = useRouter();
   const { t } = useLang();
@@ -36,14 +48,9 @@ export function MediaUploader({ kind, disabled, label, hint }: { kind: "PHOTO" |
     const list = [...files];
     for (const [i, f] of list.entries()) {
       setBusy(list.length > 1 ? t(`Enviando ${i + 1} de ${list.length}…`, `Uploading ${i + 1} of ${list.length}…`) : t("Enviando…", "Uploading…"));
-      const body = new FormData();
-      const blob = kind === "PHOTO" ? await shrink(f) : f;
-      body.append("file", blob, blob === f ? f.name : f.name.replace(/\.\w+$/, "") + ".jpg");
-      body.append("kind", kind);
-      const res = await fetch("/api/fornecedor/midia", { method: "POST", body }).catch(() => null);
-      const data = res ? await res.json().catch(() => ({})) : {};
-      if (!res?.ok) {
-        setError(data.error ?? t("Não foi possível enviar o arquivo. Tente de novo.", "Could not upload the file. Please try again."));
+      const err = await uploadMedia(f, kind);
+      if (err) {
+        setError(err === "upload" ? t("Não foi possível enviar o arquivo. Tente de novo.", "Could not upload the file. Please try again.") : err);
         break;
       }
     }

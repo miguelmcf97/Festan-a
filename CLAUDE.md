@@ -41,6 +41,8 @@ Mudou o schema? `npm run db:generate` (gera SQL em `drizzle/`), revise o SQL, ro
 - **Todo texto de interface é bilíngue**: `t("português", "English")` (servidor: `getT()`; cliente: `useLang()`). Mensagens de `?ok=`/`?erro=` ficam em português e ganham tradução em `src/lib/messages-en.ts`. Categoria nova? Acrescente o nome em inglês em `CATEGORY_EN`.
 - Um fornecedor atua em **até 3** categorias (`MAX_PROVIDER_CATEGORIES`); a IA usa Claude Haiku 5.5 e cada cliente tem 3 mensagens (ver `docs/REGRAS_DE_NEGOCIO.md`).
 - Visibilidade pública de fornecedor: sempre `publicProviderWhere()` (aprovado **e** dono ativo) — nunca só `status = 'APPROVED'`.
+- Formulários não podem perder o que foi digitado em caso de erro: use `KeepForm` (ações com `useActionState`) ou `StatefulForm` (ação devolve `{ error }`). Não use `?erro=` em formulários longos — mudar a query string remonta a página.
+- Local do fornecedor é livre (`resolveProviderLocation`, municípios do IBGE em `src/server/data/`); listas do cliente e IA usam só `locations.curated = true` (`getActiveLocations`).
 - Fotos e documentos de fornecedor ficam em `provider_media` (bytea) e são servidos por `/api/midia/{id}`; nunca carregue a coluna `bytes` em listagens.
 - Alterou comportamento da IA? Crie nova `PROMPT_VERSION` e rode a avaliação de `docs/PLANO_DE_TESTES.md` §3.
 - Novas regras de negócio: atualize `docs/REGRAS_DE_NEGOCIO.md` no mesmo commit.

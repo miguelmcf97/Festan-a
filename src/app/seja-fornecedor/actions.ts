@@ -11,6 +11,7 @@ import { providerCategories, providers, users } from "@/server/db/schema";
 import { notify } from "@/server/services/quotes";
 import { getActiveCategories } from "@/server/services/catalog-cache";
 import { getT } from "@/server/i18n";
+import { resolveProviderLocation } from "@/server/services/locations";
 import { LIMITS, rateLimit } from "@/server/security/rate-limit";
 
 const schema = z
@@ -23,7 +24,6 @@ const schema = z
     tradeName: z.string().trim().min(2, "Informe o nome da empresa").max(80),
     docType: z.enum(["CPF", "CNPJ"]),
     document: z.string().trim(),
-    locationId: z.string().min(1, "Escolha o bairro base"),
     serviceRadiusKm: z.coerce.number().int().min(1).max(150),
     description: z.string().trim().min(30, "Conte um pouco mais sobre seu trabalho (mín. 30 caracteres)").max(3000),
     priceMin: z.string().optional(),
@@ -38,13 +38,15 @@ const EN_ERRORS: Record<string, string> = {
   "Senha com pelo menos 8 caracteres": "Password must have at least 8 characters",
   "Telefone com DDD": "Phone number with area code",
   "Informe o nome da empresa": "Enter the business name",
-  "Escolha o bairro base": "Choose your base neighborhood",
   "Conte um pouco mais sobre seu trabalho (mín. 30 caracteres)": "Tell us a bit more about your work (min. 30 characters)",
   "É preciso aceitar os termos": "You need to accept the terms",
   "Documento inválido": "Invalid document number",
 };
 
-export async function providerSignupAction(_: FormState, fd: FormData): Promise<FormState> {
+/** ok + next: conta criada; o navegador envia as fotos escolhidas e depois abre `next`. */
+export type ProviderSignupState = (NonNullable<FormState> & { next?: string }) | undefined;
+
+export async function providerSignupAction(_: ProviderSignupState, fd: FormData): Promise<ProviderSignupState> {
   const current = await getCurrentUser();
   const { t } = await getT();
   const raw = Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && k !== "categoryId"));
@@ -56,7 +58,12 @@ export async function providerSignupAction(_: FormState, fd: FormData): Promise<
   if (!parsed.success) for (const i of parsed.error.issues) fieldErrors[String(i.path[0])] ??= t(i.message, EN_ERRORS[i.message] ?? "Check this field");
   if (!category) fieldErrors.categories = t("Escolha a categoria do seu serviço", "Choose your service category");
   if (!current && !raw.password) fieldErrors.password ??= t("Crie uma senha", "Create a password");
-  if (Object.keys(fieldErrors).length || !parsed.success || !category) return { fieldErrors };
+  // Bairro e cidade livres (qualquer lugar do Brasil); a cidade é conferida na base do IBGE
+  const loc = Object.keys(fieldErrors).length ? null : await resolveProviderLocation({ neighborhood: String(fd.get("neighborhood") ?? ""), city: String(fd.get("city") ?? "") });
+  if (!fd.get("city")) fieldErrors.city ??= t("Informe a cidade", "Enter the city");
+  if (!fd.get("neighborhood")) fieldErrors.neighborhood ??= t("Informe o bairro (ex.: Centro)", "Enter the neighborhood (e.g. Centro)");
+  if (loc && !loc.ok) fieldErrors[loc.field] = t(...loc.error);
+  if (Object.keys(fieldErrors).length || !parsed.success || !category || !loc?.ok) return { fieldErrors };
   const d = parsed.data;
 
   const rl = rateLimit(`provsignup:${await clientIp()}`, LIMITS.signup.limit, LIMITS.signup.windowMs);
@@ -81,7 +88,7 @@ export async function providerSignupAction(_: FormState, fd: FormData): Promise<
     .insert(providers)
     .values({
       ownerId, slug, tradeName: d.tradeName, docType: d.docType, document: onlyDigits(d.document), responsibleName: d.responsibleName,
-      email: d.email, phone: d.phone, whatsapp: d.whatsapp ?? null, locationId: d.locationId, serviceRadiusKm: d.serviceRadiusKm,
+      email: d.email, phone: d.phone, whatsapp: d.whatsapp ?? null, locationId: loc.id, serviceRadiusKm: d.serviceRadiusKm,
       description: d.description, priceMin: reaisToCents(d.priceMin), maxGuests: d.maxGuests || null,
       coverTone: ["violet", "emerald", "amber", "teal", "sky", "rose", "orange", "indigo"][Math.floor(Math.random() * 8)],
       status: "PENDING_REVIEW",
@@ -93,5 +100,6 @@ export async function providerSignupAction(_: FormState, fd: FormData): Promise<
   for (const a of admins) await notify(a.id, "PROVIDER_PENDING", "Novo fornecedor aguardando aprovação", d.tradeName, "/admin/fornecedores");
 
   if (!current) await createSession(ownerId);
-  redirect("/fornecedor");
+  // Sem redirect aqui: o formulário ainda envia as fotos e o documento escolhidos (rota de upload)
+  return { ok: true, next: "/fornecedor" };
 }

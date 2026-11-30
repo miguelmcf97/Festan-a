@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "../db";
 import { categories, locations } from "../db/schema";
 
@@ -25,7 +25,7 @@ export function getActiveCategories() {
 
 export function getActiveLocations() {
   if (!locs || Date.now() - locs.at > TTL_MS) {
-    const value = db.select().from(locations).where(eq(locations.active, true)).orderBy(asc(locations.city), asc(locations.name));
+    const value = db.select().from(locations).where(and(eq(locations.active, true), eq(locations.curated, true))).orderBy(asc(locations.city), asc(locations.name));
     locs = { at: Date.now(), value };
     value.catch(() => (locs = null));
   }
