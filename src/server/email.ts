@@ -55,7 +55,9 @@ function resolveTransport(): Transport | null {
       },
     };
   }
-  if (process.env.SMTP_URL || process.env.SMTP_HOST) {
+  // SMTP só liga com a configuração completa: usuário sem senha (ex.: senha de app ainda não colada) não ativa nada
+  const smtpReady = Boolean(process.env.SMTP_URL) || (Boolean(process.env.SMTP_HOST) && (!process.env.SMTP_USER || Boolean(process.env.SMTP_PASS)));
+  if (smtpReady) {
     return {
       kind: "smtp",
       async send(m) {
