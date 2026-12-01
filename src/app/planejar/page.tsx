@@ -17,7 +17,8 @@ export default async function PlanejarPage({ searchParams }: { searchParams: Pro
   const anon = user ? null : await getAnonKey(false);
   const [existing, usage] = await Promise.all([
     c ? loadConversation(c, user?.id ?? null, anon) : Promise.resolve(null),
-    getAiUsage({ userId: user?.id ?? null, anonKey: anon, role: user?.role }),
+    // saldo da conversa aberta: uma conversa iniciada como visitante mantém o saldo de visitante após o login
+    getAiUsage({ userId: user?.id ?? null, anonKey: anon, role: user?.role, conversationId: c ?? null }),
   ]);
   const engineLabel =
     process.env.ANTHROPIC_API_KEY && process.env.AI_PROVIDER !== "demo-rules"

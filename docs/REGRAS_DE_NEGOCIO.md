@@ -59,7 +59,7 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 
 ### 3.2 Pagamento
 
-- Nesta fase a Planfest **não processa pagamentos**. Cliente e fornecedor combinam sinal e forma de pagamento diretamente, depois da contratação confirmada (quando os contatos são liberados). O aviso aparece para os dois lados a partir do orçamento enviado, e a IA dá a mesma orientação.
+- Nesta fase a Planfest **não processa pagamentos**. Cliente e fornecedor combinam sinal e forma de pagamento pelas mensagens da solicitação, depois da contratação confirmada; o fornecedor deve escrever as condições na proposta. O aviso aparece para o cliente a partir do orçamento enviado e para o fornecedor desde o pedido novo; a IA dá a mesma orientação.
 
 **Primeira resposta:** qualquer ação do fornecedor (análise, pergunta, proposta, mensagem, recusa) registra `first_response_at` — base da taxa de resposta usada no ranking.
 
@@ -87,6 +87,8 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 
 - Cadastro exige CPF ou CNPJ com dígitos verificadores válidos, telefone, a **categoria principal**, bairro base, raio e descrição (≥ 30 caracteres). Entra como `PENDING_REVIEW`.
 - **Até 3 categorias por fornecedor** (desde 29/11/2026, a pedido do teste de usabilidade; antes era uma só): escolhidas no perfil (`MAX_PROVIDER_CATEGORIES`). O índice único de `provider_categories(provider_id)` foi removido na migração `0002`. Cada serviço pertence a uma das categorias do fornecedor; ao desmarcar uma categoria, os serviços dela são desativados (não apagados).
+- **Sem WhatsApp/Instagram** (desde 01/12/2026): o cadastro e o perfil não pedem mais WhatsApp nem redes sociais. Cliente e fornecedor conversam pelas mensagens da solicitação, dentro da Planfest. Telefone e e-mail do fornecedor só aparecem ao cliente depois da contratação confirmada.
+- **Bairro com erro de digitação**: se o bairro digitado for quase igual a um bairro já conhecido da mesma cidade (acentos, 1–2 letras trocadas, ou o começo inequívoco do nome — "Recreio" → "Recreio dos Bandeirantes"), o cadastro usa o bairro conhecido e avisa ("Bairro registrado como …").
 - **Bairro e município livres, no estado do Rio de Janeiro** (desde 30/11/2026): no cadastro e no perfil o fornecedor digita o município — qualquer um dos **92 municípios do estado do RJ** (base do IBGE), com sugestões enquanto digita — e o bairro (texto livre). Municípios de outros estados são recusados com aviso ("Por enquanto, aceitamos fornecedores apenas no estado do Rio de Janeiro"). Abrir outro estado = acrescentar a UF em `PROVIDER_UFS` (`src/server/services/br-cities.ts`) — decisão de praça. Se o bairro coincidir com um da lista de referência da praça, esse local é reaproveitado; senão é criado um local `curated = false`, com as coordenadas do bairro (OpenStreetMap/Nominatim, melhor esforço) ou, se não for encontrado, do centro do município (`precision = CITY`). Locais digitados por fornecedores **não** entram nos filtros do cliente nem na interpretação da IA, que continuam usando a lista de referência da praça piloto. `GEOCODER=off` desliga a consulta ao Nominatim.
 - **Fotos no cadastro**: o fornecedor já pode escolher até 8 fotos e o documento para o selo no próprio formulário de cadastro; os arquivos sobem logo depois de a conta ser criada.
 - **Fotos**: até 8 por fornecedor (JPG/PNG/WebP, reduzidas no navegador para ≤ 1600 px), guardadas em `provider_media`. A primeira é a capa do card; todas aparecem na galeria do perfil público.
@@ -128,5 +130,13 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 |---|---|
 | Login | 8 tentativas / 15 min por IP+e-mail |
 | Cadastro | 5 / hora por IP |
-| Mensagens à IA | **3 por cliente no total** (somando conversas; visitante que entra na conta leva o uso junto; mensagem que falha — erro técnico ou nada registrado — não conta (`ai_messages.counts_toward_limit = false`); o saldo aparece na home e no chat antes do envio; sem saldo, a caixa da home fica bloqueada; na última mensagem a IA não faz perguntas nem oferece próximos passos; admin sem limite; ajustável em Administração → Indicadores, 0 desliga). Além disso: 30 / hora por usuário ou visitante; 90 / hora por IP |
+| Mensagens à IA | **3 por cliente no total** (somando conversas; **saldo por origem da conversa** (desde 30/11/2026): a conversa iniciada como visitante mantém o saldo de visitante depois do login — não é trocado pelo saldo da conta —, e as conversas iniciadas já logado usam o saldo da conta; o contador desconta no envio e volta se a mensagem falhar; visitante que entra na conta leva o uso junto; mensagem que falha — erro técnico ou nada registrado — não conta (`ai_messages.counts_toward_limit = false`); o saldo aparece na home e no chat antes do envio; sem saldo, a caixa da home fica bloqueada; na última mensagem a IA não faz perguntas nem oferece próximos passos; admin sem limite; ajustável em Administração → Indicadores, 0 desliga). Além disso: 30 / hora por usuário ou visitante; 90 / hora por IP |
 | Solicitações de orçamento | 20 / dia por cliente |
+
+## Distribuição da verba do planejamento (desde 30/11/2026)
+
+- Nenhum serviço recebe verba sugerida abaixo do **mínimo estimado** (`src/lib/budget-allocation.ts`).
+- Reserva de 8% para imprevistos, reduzida (até zero) se faltar dinheiro para os mínimos.
+- Se o orçamento cobre todos os mínimos: cada serviço recebe o mínimo e a sobra é repartida pela folga (máx − mín) ponderada pela prioridade, sem passar do máximo; o excedente volta para a reserva.
+- Se não cobre: os mínimos são garantidos por prioridade (essenciais primeiro) e os serviços que não cabem aparecem como **"fora do orçamento"**, com alerta listando o mínimo de cada um.
+- A IA só cita valores em reais que vieram das ferramentas (orçamento, estimativas, verbas, preços de fornecedores) ou do que a pessoa escreveu; frases com outros valores, ou em que a IA "corrige" números anteriores, são removidas pelo servidor (`stripUnbackedAmounts`).

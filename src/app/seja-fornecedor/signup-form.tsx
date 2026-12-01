@@ -69,7 +69,6 @@ export function ProviderSignupForm({
           <Field label={t("E-mail", "Email")} htmlFor="em" error={fe.email}><Input id="em" name="email" type="email" autoComplete="email" required /></Field>
           {!loggedIn && <Field label={t("Senha de acesso", "Password")} htmlFor="pw" error={fe.password} hint={t("Mínimo de 8 caracteres", "At least 8 characters")}><Input id="pw" name="password" type="password" autoComplete="new-password" minLength={8} /></Field>}
           <Field label={t("Telefone com DDD", "Phone with area code")} htmlFor="ph" error={fe.phone}><Input id="ph" name="phone" type="tel" required /></Field>
-          <Field label="WhatsApp" htmlFor="wa"><Input id="wa" name="whatsapp" type="tel" /></Field>
         </div>
       </fieldset>
 

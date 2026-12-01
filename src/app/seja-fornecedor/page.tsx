@@ -43,7 +43,11 @@ export default async function SejaFornecedor() {
         </div>
         <div className="rounded-3xl border border-line p-6 sm:p-8">
           {user && user.role !== "PROVIDER" ? (
-            <p className="text-ink-soft">{t("Você está conectado com uma conta de cliente. Para cadastrar uma empresa, saia e use outro e-mail.", "You are signed in with a customer account. To register a business, sign out and use another email.")}</p>
+            <p className="text-ink-soft">
+              {user.role === "ADMIN"
+                ? t("Você está conectado como administrador. Para testar o cadastro de fornecedor, saia e use outro e-mail.", "You are signed in as an administrator. To test the vendor sign-up, sign out and use another email.")
+                : t("Você está conectado com uma conta de cliente. Para cadastrar uma empresa, saia e use outro e-mail.", "You are signed in with a customer account. To register a business, sign out and use another email.")}
+            </p>
           ) : (
             <ProviderSignupForm
               categories={cats.map((c) => ({ id: c.id, slug: c.slug, name: c.name, group: c.group }))}

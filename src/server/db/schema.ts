@@ -402,6 +402,9 @@ export const aiConversations = pgTable(
     id: id(),
     userId: text("user_id").references(() => users.id),
     anonymousKey: text("anonymous_key"),
+    // Chave do visitante que iniciou a conversa (não é apagada no login): a conversa mantém o
+    // saldo de mensagens que tinha como visitante, sem trocar pelo saldo da conta.
+    originAnonKey: text("origin_anon_key"),
     eventId: text("event_id").references(() => events.id),
     provider: text("provider").notNull(), // anthropic | demo-rules
     model: text("model").notNull(),
@@ -412,7 +415,7 @@ export const aiConversations = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("ai_conv_anon_idx").on(t.anonymousKey), index("ai_conv_user_idx").on(t.userId)],
+  (t) => [index("ai_conv_anon_idx").on(t.anonymousKey), index("ai_conv_user_idx").on(t.userId), index("ai_conv_origin_idx").on(t.originAnonKey)],
 );
 
 export const aiMessages = pgTable(

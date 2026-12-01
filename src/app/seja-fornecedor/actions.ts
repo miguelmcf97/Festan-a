@@ -20,7 +20,6 @@ const schema = z
     email: z.string().trim().toLowerCase().email("E-mail inválido"),
     password: z.string().min(8, "Senha com pelo menos 8 caracteres").max(128).optional(),
     phone: z.string().trim().min(10, "Telefone com DDD").max(20),
-    whatsapp: z.string().trim().max(20).optional(),
     tradeName: z.string().trim().min(2, "Informe o nome da empresa").max(80),
     docType: z.enum(["CPF", "CNPJ"]),
     document: z.string().trim(),
@@ -88,7 +87,7 @@ export async function providerSignupAction(_: ProviderSignupState, fd: FormData)
     .insert(providers)
     .values({
       ownerId, slug, tradeName: d.tradeName, docType: d.docType, document: onlyDigits(d.document), responsibleName: d.responsibleName,
-      email: d.email, phone: d.phone, whatsapp: d.whatsapp ?? null, locationId: loc.id, serviceRadiusKm: d.serviceRadiusKm,
+      email: d.email, phone: d.phone, locationId: loc.id, serviceRadiusKm: d.serviceRadiusKm,
       description: d.description, priceMin: reaisToCents(d.priceMin), maxGuests: d.maxGuests || null,
       coverTone: ["violet", "emerald", "amber", "teal", "sky", "rose", "orange", "indigo"][Math.floor(Math.random() * 8)],
       status: "PENDING_REVIEW",

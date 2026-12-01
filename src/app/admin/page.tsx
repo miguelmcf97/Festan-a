@@ -41,6 +41,7 @@ async function kpis(real: boolean) {
       (SELECT count(DISTINCT event_id)::int FROM quote_requests q WHERE true ${realQuote}) AS events_with_quotes,
       (SELECT count(DISTINCT event_id)::int FROM bookings b WHERE status IN ('CONFIRMED','COMPLETED') ${realBooking}) AS events_booked,
       (SELECT count(*)::int FROM ai_conversations c WHERE true ${realUser(q("c.user_id"))}) AS conversations,
+      (SELECT count(*)::int FROM ai_conversations c WHERE (c.user_id IS NULL OR c.origin_anon_key IS NOT NULL) ${realUser(q("c.user_id"))}) AS conversations_visitors,
       (SELECT count(*)::int FROM ai_conversations c WHERE EXISTS (SELECT 1 FROM quote_requests q WHERE q.event_id = c.event_id) ${realUser(q("c.user_id"))}) AS conversations_converted,
       (SELECT coalesce(sum(cost_micro_usd),0)::bigint FROM ai_conversations c WHERE true ${realUser(q("c.user_id"))}) AS ai_cost_micro,
       (SELECT count(*)::int FROM ai_messages m JOIN ai_conversations c ON c.id = m.conversation_id WHERE m.role='USER' ${realUser(q("c.user_id"))}) AS ai_user_messages,
@@ -77,7 +78,15 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
       title: t("Demanda", "Demand"),
       items: [
         { label: t("Clientes cadastrados", "Registered customers"), value: String(k.consumers), hint: t(`${k.consumers30} nos últimos 30 dias`, `${k.consumers30} in the last 30 days`) },
-        { label: t("Conversas com a IA", "AI conversations"), value: String(k.conversations), hint: pl(k.ai_user_messages, ["mensagem de cliente", "mensagens de clientes"], ["customer message", "customer messages"]) },
+        {
+          label: t("Conversas com a IA", "AI conversations"),
+          value: String(k.conversations),
+          // 2º teste: separar visitantes (sem login) de clientes cadastrados
+          hint: t(
+            `${k.conversations - k.conversations_visitors} de clientes cadastrados · ${k.conversations_visitors} de visitantes (iniciadas sem login) · ${plural(Number(k.ai_user_messages), "mensagem", "mensagens")}`,
+            `${k.conversations - k.conversations_visitors} from registered customers · ${k.conversations_visitors} from visitors (started without sign-in) · ${plural(Number(k.ai_user_messages), "message", "messages", "en-US")}`,
+          ),
+        },
         { label: t("Conversa → solicitação", "Conversation → request"), value: pct(k.conversations_converted, k.conversations), hint: t("conversas cujo evento gerou pedido", "conversations whose event produced a request") },
         { label: t("Solicitações (30 dias)", "Requests (30 days)"), value: String(k.quotes30), hint: pl(k.quotes30_ai, ["originada pela IA", "originadas pela IA"], ["started by the AI", "started by the AI"]) },
       ],

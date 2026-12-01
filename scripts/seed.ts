@@ -210,7 +210,7 @@ async function main() {
       .values({
         ownerId: owner.id, slug: slug(name), tradeName: name, docType: i % 3 === 0 ? "CPF" : "CNPJ",
         document: i % 3 === 0 ? "00000000000" : "00000000000000", responsibleName: owner.name, email: `contato${i}@planfest.demo`,
-        phone: "(21) 90000-0000", whatsapp: "(21) 90000-0000", locationId: locs[li].id, serviceRadiusKm: radius,
+        phone: "(21) 90000-0000", locationId: locs[li].id, serviceRadiusKm: radius,
         description: DESCRIPTIONS[slugs[0]] ?? pitch, shortPitch: pitch, coverTone: tone,
         priceMin: pmin != null ? R(pmin) : null, priceMax: pmax != null ? R(pmax) : null, priceNote: note,
         minGuests: ming, maxGuests: maxg, status: "APPROVED", verification: verified ? "VERIFIED" : "UNVERIFIED",
@@ -250,7 +250,7 @@ async function main() {
   // e a data é a do evento + 2 dias (nada de "mesmo autor duas vezes no mesmo dia").
   const COMMENTS: Record<number, string[]> = {
     5: ["Atendimento atencioso do começo ao fim, tudo chegou no horário.", "Recomendo, os convidados elogiaram bastante.", "Superou o que foi combinado na proposta. Contrataria de novo."],
-    4: ["Entregaram o que foi combinado. Só a montagem atrasou um pouco.", "Boa comunicação pelo WhatsApp e equipe educada no dia.", "Serviço bom, com pequenos ajustes de horário no dia."],
+    4: ["Entregaram o que foi combinado. Só a montagem atrasou um pouco.", "Respondeu rápido pelo chat da Planfest e a equipe foi educada no dia.", "Serviço bom, com pequenos ajustes de horário no dia."],
     3: ["Serviço correto, mas a montagem atrasou e faltou um item combinado.", "Atendeu o básico. A comunicação antes da festa podia ser mais rápida."],
   };
   const extraReviewers = await db

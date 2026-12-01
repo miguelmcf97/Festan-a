@@ -4,7 +4,7 @@ import { haversineKm } from "@/lib/geo";
 import { slugify } from "@/lib/format";
 import { db } from "../db";
 import { locations } from "../db/schema";
-import { findMunicipality, muniLabel, normPlace, tidyNeighborhood, type Municipality } from "./br-cities";
+import { closestNeighborhood, findMunicipality, muniLabel, normPlace, tidyNeighborhood, type Municipality } from "./br-cities";
 export { findMunicipality, muniLabel, normPlace, searchMunicipalities } from "./br-cities";
 
 /**
@@ -39,7 +39,8 @@ async function geocodeNeighborhood(neighborhood: string, m: Municipality): Promi
   }
 }
 
-export type ResolvedLocation = { ok: true; id: string; label: string } | { ok: false; field: "city" | "neighborhood"; error: [string, string] };
+/** snappedFrom: o que a pessoa digitou, quando foi aproximado de um bairro conhecido ("Jacarepagua" → "Jacarepaguá"). */
+export type ResolvedLocation = { ok: true; id: string; label: string; name: string; snappedFrom?: string } | { ok: false; field: "city" | "neighborhood"; error: [string, string] };
 
 /** Converte bairro + cidade digitados em um registro de `locations` (reaproveita o que já existe). */
 export async function resolveProviderLocation(input: { neighborhood?: string | null; city?: string | null }): Promise<ResolvedLocation> {
@@ -59,20 +60,27 @@ export async function resolveProviderLocation(input: { neighborhood?: string | n
   const m = found.muni;
   if (nbIn.length < 2 || nbIn.length > 60) return { ok: false, field: "neighborhood", error: ["Informe o bairro (ex.: Centro)", "Enter the neighborhood (e.g. Centro)"] };
 
-  // 1) Bairro da lista de referência da praça (mesma cidade e UF)
-  const curated = await db
-    .select({ id: locations.id, name: locations.name, city: locations.city })
+  // 1) Bairro já conhecido na mesma cidade (lista da praça primeiro, depois os digitados por outros
+  //    fornecedores), aceitando pequenas diferenças de grafia
+  const known = await db
+    .select({ id: locations.id, name: locations.name, city: locations.city, curated: locations.curated })
     .from(locations)
-    .where(and(eq(locations.curated, true), eq(locations.state, m.uf)));
-  const sameCity = curated.filter((l) => normPlace(l.city) === normPlace(m.name));
-  const hit = sameCity.find((l) => normPlace(l.name) === normPlace(nbIn));
-  if (hit) return { ok: true, id: hit.id, label: `${hit.name} — ${muniLabel(m)}` };
+    .where(and(eq(locations.state, m.uf), eq(locations.active, true)));
+  const sameCity = known.filter((l) => normPlace(l.city) === normPlace(m.name));
+  for (const pool of [sameCity.filter((l) => l.curated), sameCity.filter((l) => !l.curated)]) {
+    const hitName = closestNeighborhood(nbIn, pool.map((l) => l.name));
+    const hit = hitName ? pool.find((l) => l.name === hitName) : null;
+    if (hit) {
+      const snapped = normPlace(hit.name) !== normPlace(nbIn);
+      return { ok: true, id: hit.id, name: hit.name, label: `${hit.name} — ${muniLabel(m)}`, snappedFrom: snapped ? nbIn : undefined };
+    }
+  }
 
-  // 2) Local já criado por outro fornecedor
+  // 2) Local já criado com o mesmo nome
   const name = tidyNeighborhood(nbIn);
   const slug = slugify(`${name} ${m.name} ${m.uf}`);
   const existing = await db.query.locations.findFirst({ where: eq(locations.slug, slug), columns: { id: true } });
-  if (existing) return { ok: true, id: existing.id, label: `${name} — ${muniLabel(m)}` };
+  if (existing) return { ok: true, id: existing.id, name, label: `${name} — ${muniLabel(m)}` };
 
   // 3) Novo local: coordenadas do bairro, ou o centro do município
   const geo = await geocodeNeighborhood(name, m);
@@ -81,7 +89,7 @@ export async function resolveProviderLocation(input: { neighborhood?: string | n
     .values({ name, city: m.name, state: m.uf, slug, lat: geo?.lat ?? m.lat, lng: geo?.lng ?? m.lng, curated: false, ibgeCode: m.ibge, precision: geo ? "NEIGHBORHOOD" : "CITY", active: true })
     .onConflictDoNothing({ target: locations.slug });
   const row = await db.query.locations.findFirst({ where: eq(locations.slug, slug), columns: { id: true } });
-  return { ok: true, id: row!.id, label: `${name} — ${muniLabel(m)}` };
+  return { ok: true, id: row!.id, name, label: `${name} — ${muniLabel(m)}` };
 }
 
 /** Valores para preencher os campos a partir de um local salvo. */

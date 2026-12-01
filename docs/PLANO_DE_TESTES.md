@@ -102,3 +102,9 @@ Cada nova versão de prompt (`PROMPT_VERSION`) roda o conjunto inteiro antes de 
 
 - Unitários: `tests/locations.test.ts` (município do RJ com/sem UF, outros estados recusados, município inexistente, sugestões só do RJ, bairro).
 - E2E: `GEOCODER=off python3 tests/e2e_cadastro_2026_11_30.py` (servidor + seed): erro no cadastro mantém dados, fotos e documento; município inexistente; sugestões só do RJ; cadastro com 2 fotos + documento; perfil com erro mantém edições; município de outro estado recusado (Chapecó - SC); bairro livre em município do interior (Itaipava, Petrópolis); filtro do cliente sem locais digitados; cadastro de cliente com erro mantém dados.
+
+## 2º teste de usabilidade — correções (01/12/2026)
+
+- Unitários: `tests/budget-allocation.test.ts` (verba ≥ mínimo, reserva, fora do orçamento), `tests/locations.test.ts` (bairro com erro de digitação), `tests/qa-2026-11-28.test.ts` (valores inventados e autocorreção da IA removidos).
+- E2E com IA lenta simulada: `PORT=4012 node tests/mock-anthropic-lento.mjs` + servidor com `AI_PROVIDER=anthropic ANTHROPIC_API_KEY=teste ANTHROPIC_BASE_URL=http://localhost:4012`, depois `python3 tests/e2e_qa2_2026_11_30.py`: contador no envio, indicador de carregamento, plano antes do texto final, valor inventado removido, verba ≥ mínimo, seleção e saldo mantidos no login, admin em /seja-fornecedor, visitantes na métrica, "Verificar" bloqueado, sem WhatsApp, bairro com erro de digitação, pagamento para o fornecedor.
+- Prompt `planner-v1.4.0`: rodar a avaliação da §3 com a chave real antes de promover para produção.

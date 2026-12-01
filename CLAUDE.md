@@ -44,6 +44,9 @@ Mudou o schema? `npm run db:generate` (gera SQL em `drizzle/`), revise o SQL, ro
 - Formulários não podem perder o que foi digitado em caso de erro: use `KeepForm` (ações com `useActionState`) ou `StatefulForm` (ação devolve `{ error }`). Não use `?erro=` em formulários longos — mudar a query string remonta a página.
 - Local do fornecedor é livre dentro do estado do RJ (`resolveProviderLocation`; estados aceitos em `PROVIDER_UFS`; municípios do IBGE em `src/server/data/`); listas do cliente e IA usam só `locations.curated = true` (`getActiveLocations`).
 - Fotos e documentos de fornecedor ficam em `provider_media` (bytea) e são servidos por `/api/midia/{id}`; nunca carregue a coluna `bytes` em listagens.
+- Valores em reais no texto da IA passam por `stripUnbackedAmounts` (só valores do servidor ou da pessoa). Verba por serviço nunca abaixo do mínimo estimado (`allocateBudget`).
+- Saldo de mensagens da IA é por origem da conversa (`origin_anon_key`): conversa de visitante mantém o saldo de visitante após o login.
+- Sem campos de WhatsApp/Instagram: a conversa cliente ↔ fornecedor fica nas mensagens da solicitação.
 - Alterou comportamento da IA? Crie nova `PROMPT_VERSION` e rode a avaliação de `docs/PLANO_DE_TESTES.md` §3.
 - Novas regras de negócio: atualize `docs/REGRAS_DE_NEGOCIO.md` no mesmo commit.
 

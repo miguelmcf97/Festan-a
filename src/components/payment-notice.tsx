@@ -11,12 +11,12 @@ export function PaymentNotice({ who }: { who: "consumer" | "provider" }) {
       <p className="mt-1">
         {who === "consumer"
           ? t(
-              "Nesta fase, a Planfest não processa pagamentos. O pagamento (sinal, Pix, transferência ou cartão) é combinado diretamente com o fornecedor, depois que ele confirmar a contratação — os contatos aparecem aqui nesse momento. Nunca pague antes da confirmação.",
-              "At this stage, Planfest does not process payments. Payment (deposit, Pix, bank transfer or card) is arranged directly with the vendor after they confirm the booking — their contact details appear here at that point. Never pay before the confirmation.",
+              "Nesta fase, a Planfest não processa pagamentos. Sinal e forma de pagamento (Pix, transferência ou cartão) são combinados diretamente com o fornecedor, pelas mensagens desta solicitação, depois que ele confirmar a contratação. Nunca pague antes da confirmação.",
+              "At this stage, Planfest does not process payments. The deposit and payment method (Pix, bank transfer or card) are agreed directly with the vendor, in the messages on this request, after they confirm the booking. Never pay before the confirmation.",
             )
           : t(
-              "Nesta fase, a Planfest não processa pagamentos. Combine sinal e forma de pagamento diretamente com o cliente depois de confirmar a contratação; escreva as condições na proposta para o cliente saber antes de aceitar.",
-              "At this stage, Planfest does not process payments. Agree on the deposit and payment method directly with the customer after you confirm the booking; put the terms in your proposal so the customer knows before accepting.",
+              "Nesta fase, a Planfest não processa pagamentos. Escreva sinal, forma de pagamento e prazos na sua proposta, para o cliente saber antes de aceitar, e combine o pagamento diretamente com ele pelas mensagens desta solicitação, depois de confirmar a contratação. Se o cliente perguntar como pagar, é isso que vale responder.",
+              "At this stage, Planfest does not process payments. Put the deposit, payment method and deadlines in your proposal so the customer knows before accepting, and arrange payment directly with them in the messages on this request after you confirm the booking. If the customer asks how to pay, this is the answer.",
             )}
       </p>
     </Alert>

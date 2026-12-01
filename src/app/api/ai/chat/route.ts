@@ -16,7 +16,8 @@ const body = z.object({
 /**
  * POST /api/ai/chat
  * - Accept: application/x-ndjson → transmite eventos linha a linha:
- *     {"type":"status","code":"reading|tool:<nome>|writing"} · {"type":"text","delta":"…"} · {"type":"reset"} · {"type":"done","data":ChatOutput} · {"type":"error","error":"…"}
+ *     {"type":"status","code":"reading|tool:<nome>|writing"} · {"type":"text","delta":"…"} · {"type":"reset"}
+ *     · {"type":"plan","data":{plan,event}} (assim que o planejamento é recalculado) · {"type":"done","data":ChatOutput} · {"type":"error","error":"…"}
  * - Caso contrário → JSON único (compatibilidade e testes).
  */
 export async function POST(req: Request) {
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
     );
   }
   // Limite de mensagens por cliente (redução de custo). A mensagem que falhar não é descontada.
-  const usage = await getAiUsage({ userId: user?.id ?? null, anonKey, role: user?.role });
+  const usage = await getAiUsage({ userId: user?.id ?? null, anonKey, role: user?.role, conversationId: parsed.data.conversationId });
   if (usage.remaining !== null && usage.remaining <= 0) {
     return NextResponse.json(
       {
@@ -67,6 +68,7 @@ export async function POST(req: Request) {
             onStatus: (code) => send({ type: "status", code }),
             onText: (delta) => send({ type: "text", delta }),
             onReset: () => send({ type: "reset" }),
+            onPlan: (d) => send({ type: "plan", data: d }),
           },
         });
         send({ type: "done", data });

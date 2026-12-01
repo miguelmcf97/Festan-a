@@ -113,7 +113,6 @@ const profileSchema = z.object({
   shortPitch: z.string().trim().max(120).optional(),
   description: z.string().trim().min(30, "Descrição muito curta (mín. 30 caracteres)").max(3000),
   phone: z.string().trim().min(8).max(20),
-  whatsapp: z.string().trim().max(20).optional(),
   email: z.string().trim().email(),
   serviceRadiusKm: z.coerce.number().int().min(1).max(150),
   minGuests: z.coerce.number().int().min(0).max(5000).optional(),
@@ -141,13 +140,14 @@ export async function updateProfileAction(_prev: { error?: string } | undefined,
     // Bairro e cidade livres (qualquer lugar do Brasil)
     const loc = await resolveProviderLocation({ neighborhood: String(fd.get("neighborhood") ?? ""), city: String(fd.get("city") ?? "") });
     if (!loc.ok) throw new BusinessRuleError(t(...loc.error));
+    if (loc.snappedFrom) okOverride = t(`Perfil atualizado. Bairro registrado como “${loc.name}”.`, `Profile updated. Neighborhood saved as “${loc.name}”.`);
     const currentIds = prov.categories.map((c) => c.categoryId);
     const chosenIds = chosen.map((c) => c.id);
     const removed = currentIds.filter((id) => !chosenIds.includes(id));
     const added = chosenIds.filter((id) => !currentIds.includes(id));
     await db.transaction(async (tx) => {
       await tx.update(providers).set({
-        tradeName: d.tradeName, shortPitch: d.shortPitch ?? null, description: d.description, phone: d.phone, whatsapp: d.whatsapp ?? null,
+        tradeName: d.tradeName, shortPitch: d.shortPitch ?? null, description: d.description, phone: d.phone,
         email: d.email, locationId: loc.id, serviceRadiusKm: d.serviceRadiusKm, minGuests: d.minGuests || null, maxGuests: d.maxGuests || null,
         priceMin: reaisToCents(d.priceMin), priceMax: reaisToCents(d.priceMax), priceNote: d.priceNote ?? null,
       }).where(eq(providers.id, prov.id));

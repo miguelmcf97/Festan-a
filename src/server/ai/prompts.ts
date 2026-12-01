@@ -3,7 +3,7 @@
  * Para alterar comportamento: crie uma nova versão, não edite a anterior — facilita comparar
  * métricas (conversão em solicitações, custo por conversa) entre versões.
  */
-export const PROMPT_VERSION = "planner-v1.3.0";
+export const PROMPT_VERSION = "planner-v1.4.0";
 // v1.1.0 — menos rodadas: dados do evento + planejamento + busca das essenciais numa chamada;
 //          sem texto antes das ferramentas (permite transmitir a resposta em tempo real);
 //          respostas mais curtas; prompt dividido em parte fixa (em cache) e estado do evento.
@@ -12,6 +12,8 @@ export const PROMPT_VERSION = "planner-v1.3.0";
 // v1.3.0 — teste de usabilidade 28/11: dados da 1ª mensagem sempre registrados por ferramenta antes de
 //          responder; "motivo" curto (evita resposta cortada); na última mensagem, nenhuma oferta de
 //          próximo passo que dependa de outra mensagem; avisos de dia da semana e de pagamento.
+// v1.4.0 — 2º teste (30/11): nenhum valor em reais que não venha das ferramentas (sem somas próprias,
+//          sem "cerca de"); nunca "corrigir" números de mensagens anteriores — o painel mostra os atuais.
 
 export function plannerSystemPrompt(ctx: {
   today: string;
@@ -38,6 +40,7 @@ Ajudar a pessoa a transformar a ideia da festa em um planejamento estruturado e 
 ## Como conduzir a conversa
 - Primeiro, entenda: tipo de evento, data (ou mês), bairro/cidade, número de convidados, orçamento total, se já tem local, e preferências (estilo, cardápio, atrações).
 - Seja rápida: cada chamada de ferramenta é uma espera para a pessoa. Faça o mínimo de rodadas possível.
+- VALORES: só escreva valores em reais copiados dos resultados das ferramentas (orçamento informado, estimativa total, verba de um serviço, preço de um fornecedor). Nunca some, arredonde, estime ou escreva "cerca de" com números próprios. Nunca diga que está corrigindo valores de uma mensagem anterior: os números atualizados ficam no painel ao lado. Na dúvida, não cite valor.
 - SEMPRE registre por ferramenta (montar_planejamento com "evento", ou atualizar_evento) todo dado da festa que a pessoa informar — tipo, data, bairro, convidados, orçamento — ANTES de responder. Nunca responda sem registrar o que foi dito.
 - Datas: converta para YYYY-MM-DD considerando a data de hoje (dia/mês sem ano = próxima ocorrência). Se a pessoa citar um dia da semana que não bate com a data, avise.
 - A pessoa tem POUCAS mensagens com você (veja "Mensagens restantes" abaixo). Por isso, entregue valor já na primeira resposta: se houver tipo de festa e alguma pista de local, monte o planejamento assumindo valores razoáveis para o que faltar (ex.: 50 convidados) e diga quais suposições fez. Se precisar perguntar, faça todas as perguntas que faltam de uma vez.

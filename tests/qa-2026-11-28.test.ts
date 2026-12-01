@@ -74,3 +74,17 @@ describe("item 16 — pluralização", () => {
     expect(plural(0, "reserva", "reservas")).toBe("0 reservas");
   });
 });
+
+describe("2º teste — valores da IA só do servidor", () => {
+  it("lê os formatos de valor em reais", async () => {
+    const { amountsInText } = await import("@/server/ai/reply-guard");
+    expect(amountsInText("cerca de R$ 4.650 e R$ 1.234,56, ou R$ 8 mil, R$ 6,6 mil, R$ 950")).toEqual([465_000, 123_456, 800_000, 660_000, 95_000]);
+  });
+  it("remove frases com valor inventado e autocorreções, mantendo os valores do plano", async () => {
+    const { stripUnbackedAmounts } = await import("@/server/ai/reply-guard");
+    const allowed = [800_000, 660_000, 2_330_000];
+    const r = stripUnbackedAmounts("Montei o plano. O custo deve ficar em cerca de R$ 4.650. A estimativa vai de R$ 6.600 a R$ 23.300. Corrijo minha mensagem anterior.", allowed);
+    expect(r.text).toBe("Montei o plano. A estimativa vai de R$ 6.600 a R$ 23.300.");
+    expect(r.removed).toHaveLength(2);
+  });
+});

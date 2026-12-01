@@ -112,7 +112,8 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
             </Panel>
           )}
 
-          {["QUOTED", "PROPOSAL_ACCEPTED", "BOOKED"].includes(q.status) && <PaymentNotice who="provider" />}
+          {/* 2º teste: a orientação de pagamento aparece para o fornecedor em qualquer etapa (o cliente pode perguntar já no primeiro contato) */}
+          {!["CANCELLED", "DECLINED"].includes(q.status) && <PaymentNotice who="provider" />}
 
           {canPropose && (
             <Panel>

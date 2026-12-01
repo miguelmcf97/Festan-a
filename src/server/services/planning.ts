@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { getActiveCategories } from "./catalog-cache";
+import { allocateBudget } from "@/lib/budget-allocation";
 import { formatBRL } from "@/lib/format";
 import { categoryName, makeT, type Lang } from "@/lib/i18n";
 import { categories, eventPlans, planItems } from "../db/schema";
@@ -231,11 +232,9 @@ export async function computePlan(input: {
   let reserve = 0;
 
   if (budget && lines.length) {
-    reserve = roundTo(budget * 0.08, 5000); // 8% de reserva para imprevistos
-    const distributable = budget - reserve;
-    const mids = lines.map((l) => ((l.estMin + l.estMax) / 2) * PRIORITY_WEIGHT[l.priority]);
-    const sumMid = mids.reduce((s, x) => s + x, 0);
-    lines.forEach((l, i) => (l.allocated = roundTo((distributable * mids[i]) / sumMid, 5000)));
+    // Verba nunca abaixo do mínimo estimado (ver src/lib/budget-allocation.ts)
+    const alloc = allocateBudget(lines, budget);
+    reserve = alloc.reserve;
 
     const essentialsMin = lines.filter((l) => l.priority === "ESSENTIAL").reduce((s, l) => s + l.estMin, 0);
     if (essentialsMin > budget) {
@@ -245,10 +244,17 @@ export async function computePlan(input: {
           "The budget is below the minimum estimate for the essential items alone. Consider fewer guests, a different format (e.g. cocktail instead of dinner) or another venue.",
         ),
       );
-    } else if (totalEstMin > budget) {
-      warnings.push(t("Com todos os itens, a estimativa mínima passa do orçamento. Priorize os essenciais e trate os opcionais como extras.", "With every item included, the minimum estimate exceeds the budget. Prioritize the essentials and treat the optional items as extras."));
     }
-    for (const l of lines) if (l.allocated < l.estMin * 0.85) l.rationale = appendNote(l.rationale, t("verba sugerida abaixo da faixa estimada", "suggested budget below the estimated range"));
+    if (alloc.outOfBudget.length) {
+      const names = alloc.outOfBudget.map((l) => `${l.name} (${t("mínimo", "minimum")} ${fmt(l.estMin)})`).join(", ");
+      warnings.push(
+        t(
+          `Com este orçamento, cabem os mínimos estimados dos serviços mais prioritários. Ficaram fora: ${names}. Aumente o orçamento ou trate esses itens como extras.`,
+          `With this budget, the minimum estimates of the highest-priority services fit. Left out: ${names}. Raise the budget or treat these items as extras.`,
+        ),
+      );
+      for (const l of alloc.outOfBudget) l.rationale = appendNote(l.rationale, t("fora do orçamento atual", "outside the current budget"));
+    }
   } else if (!budget) {
     lines.forEach((l) => (l.allocated = Math.round((l.estMin + l.estMax) / 2)));
   }

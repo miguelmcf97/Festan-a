@@ -37,3 +37,21 @@ describe("bairro digitado", () => {
     expect(tidyNeighborhood("jardim das flores")).toBe("Jardim das Flores");
   });
 });
+
+describe("bairro com erro de digitação (2º teste)", () => {
+  it("aproxima de um bairro conhecido da mesma cidade", async () => {
+    const { closestNeighborhood } = await import("@/server/services/br-cities");
+    const rio = ["Barra da Tijuca", "Jacarepaguá", "Recreio dos Bandeirantes", "Tijuca", "Méier", "Freguesia", "Taquara"];
+    expect(closestNeighborhood("jacarepagua", rio)).toBe("Jacarepaguá");
+    expect(closestNeighborhood("Barra da Tijuka", rio)).toBe("Barra da Tijuca");
+    expect(closestNeighborhood("recreio", rio)).toBe("Recreio dos Bandeirantes");
+    expect(closestNeighborhood("Meier", rio)).toBe("Méier");
+    expect(closestNeighborhood("Taquaral", rio)).toBe("Taquara");
+  });
+  it("não força bairros diferentes", async () => {
+    const { closestNeighborhood } = await import("@/server/services/br-cities");
+    const rio = ["Barra da Tijuca", "Tijuca", "Méier"];
+    expect(closestNeighborhood("Vila Isabel", rio)).toBeNull();
+    expect(closestNeighborhood("Barra", ["Barra da Tijuca", "Barra de Guaratiba"])).toBeNull();
+  });
+});
