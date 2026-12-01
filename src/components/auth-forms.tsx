@@ -15,6 +15,7 @@ export function LoginForm({ next }: { next?: string }) {
       <input type="hidden" name="next" value={next ?? ""} />
       <Field label={t("E-mail", "Email")} htmlFor="email"><Input id="email" name="email" type="email" autoComplete="email" required /></Field>
       <Field label={t("Senha", "Password")} htmlFor="password"><Input id="password" name="password" type="password" autoComplete="current-password" required /></Field>
+      <p className="-mt-2 text-right text-sm"><Link href="/esqueci-senha" className="font-semibold text-pitanga">{t("Esqueci minha senha", "Forgot password")}</Link></p>
       {state?.error && <Alert tone="error">{msg(state.error, lang)}</Alert>}
       <Button type="submit" className="w-full" disabled={pending}>{pending ? t("Entrando…", "Signing in…") : t("Entrar", "Sign in")}</Button>
       <p className="text-center text-sm text-ink-soft">
@@ -37,7 +38,7 @@ export function SignupForm({ next }: { next?: string }) {
       <Field label={t("Senha", "Password")} htmlFor="password" error={fe.password} hint={t("Mínimo de 8 caracteres.", "At least 8 characters.")}><Input id="password" name="password" type="password" autoComplete="new-password" minLength={8} required /></Field>
       <label className="flex gap-2.5 text-sm">
         <input type="checkbox" name="consent" className="mt-1 size-4 accent-pitanga" required />
-        <span>{t("Li e aceito os", "I have read and accept the")} <Link href="/termos" className="font-semibold underline" target="_blank">{t("termos de uso", "terms of use")}</Link> {t("e a", "and the")} <Link href="/privacidade" className="font-semibold underline" target="_blank">{t("política de privacidade", "privacy policy")}</Link>.</span>
+        <span>{t("Tenho 18 anos ou mais, li e aceito os", "I am 18 or older and accept the")} <Link href="/termos" target="_blank" className="font-semibold underline">{t("termos de uso", "terms of use")}</Link> {t("e estou ciente da", "and acknowledge the")} <Link href="/privacidade" target="_blank" className="font-semibold underline">{t("política de privacidade", "privacy policy")}</Link>.</span>
       </label>
       {fe.consent && <p className="text-xs font-medium text-pitanga-dark">{fe.consent}</p>}
       <label className="flex gap-2.5 text-sm text-ink-soft">

@@ -147,7 +147,7 @@ export function ProviderSignupForm({
 
       <label className="flex gap-2.5 text-sm">
         <input type="checkbox" name="consent" className="mt-1 size-4 accent-pitanga" required />
-        <span>{t("Li e aceito os", "I have read and accept the")} <Link href="/termos" target="_blank" className="font-semibold underline">{t("termos de uso", "terms of use")}</Link> {t("e a", "and the")} <Link href="/privacidade" target="_blank" className="font-semibold underline">{t("política de privacidade", "privacy policy")}</Link>.</span>
+        <span>{t("Tenho 18 anos ou mais, li e aceito os", "I am 18 or older and accept the")} <Link href="/termos" target="_blank" className="font-semibold underline">{t("termos de uso", "terms of use")}</Link> {t("e estou ciente da", "and acknowledge the")} <Link href="/privacidade" target="_blank" className="font-semibold underline">{t("política de privacidade", "privacy policy")}</Link>.</span>
       </label>
       {fe.consent && <p className="text-xs font-medium text-pitanga-dark">{fe.consent}</p>}
       {state?.error && <Alert tone="error">{msg(state.error, lang)}</Alert>}

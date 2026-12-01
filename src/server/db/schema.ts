@@ -128,6 +128,8 @@ export const users = pgTable("users", {
   status: userStatusEnum("status").notNull().default("ACTIVE"),
   lgpdConsentAt: timestamp("lgpd_consent_at", { withTimezone: true }).notNull(),
   marketingConsent: boolean("marketing_consent").notNull().default(false),
+  /** Quando a pessoa confirmou, com o código enviado por e-mail, que o endereço é dela. */
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -746,4 +748,39 @@ export const rateLimits = pgTable("rate_limits", {
   key: text("key").primaryKey(),
   count: integer("count").notNull().default(0),
   resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
+
+// ───────────────── E-mail: confirmação de endereço e recuperação de senha ─────────────────
+
+export const emailTokenPurposeEnum = pgEnum("email_token_purpose", ["VERIFY_EMAIL", "RESET_PASSWORD"]);
+
+/**
+ * Códigos de confirmação (6 dígitos, 15 min, 5 tentativas) e links de redefinição de senha
+ * (30 min, uso único). Só o hash SHA-256 fica no banco; o valor existe apenas no e-mail.
+ */
+export const emailTokens = pgTable(
+  "email_tokens",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    purpose: emailTokenPurposeEnum("purpose").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("email_tokens_user_idx").on(t.userId, t.purpose), uniqueIndex("email_tokens_hash_idx").on(t.tokenHash)],
+);
+
+/**
+ * Metadados do próprio banco. `environment = production` é gravado pelo build de produção e impede
+ * que um deploy de prévia (deploy preview / branch deploy) rode migrações ou seed neste banco.
+ */
+export const appMeta = pgTable("app_meta", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: updatedAt(),
 });

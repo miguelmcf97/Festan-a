@@ -19,7 +19,7 @@
 |---|---|---|
 | 1 | Chave da API Claude em homologação; avaliação da IA com 50 conversas-roteiro (ver `PLANO_DE_TESTES.md` §4); ajuste do prompt v1.1 | Validar o diferencial com LLM real |
 | 1 | Upload de fotos/portfólio (armazenamento S3 compatível + redimensionamento) | Fotos são o principal fator de conversão de fornecedor |
-| 2 | E-mail transacional (Resend/SES) + recuperação de senha + confirmação de e-mail; login Google | Notificação fora do app é crítica para taxa de resposta |
+| 2 | ~~Recuperação de senha e confirmação de e-mail~~ (feito em 01/12/2026); e-mails de aviso das solicitações (o envio já existe: `sendMail`); login Google | Notificação fora do app é crítica para taxa de resposta |
 | 2 | WhatsApp (API oficial) para alertas de novos pedidos ao fornecedor | Canal que o fornecedor usa de fato |
 | 3 | SEO: páginas categoria × bairro, sitemap, dados estruturados (LocalBusiness) | Canal orgânico de demanda |
 | 3 | Analytics de produto (eventos de funil, sem dados pessoais) | Medir conversa→pedido→contratação |

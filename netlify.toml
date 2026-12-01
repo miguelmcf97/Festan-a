@@ -4,6 +4,11 @@
 #   APP_ENV           = production  (bloqueia o seed demo, esconde a faixa de demonstração, libera o Google)
 #   APP_URL           = endereço divulgado, com https (ex.: https://festan-a.netlify.app)
 #   ANTHROPIC_API_KEY = chave da IA (sem ela, a IA roda em modo demonstração)                    [secreta]
+#   RESEND_API_KEY [secreta] ou SMTP_URL [secreta], e MAIL_FROM = remetente com domínio verificado (código de confirmação e senha)
+#   LEGAL_NAME, LEGAL_DOCUMENT, LEGAL_ADDRESS, PRIVACY_EMAIL, DPO_NAME = identificação do controlador (LGPD)
+# Contextos "Deploy Previews" e "Branch deploys": DATABASE_URL de OUTRO banco (ex.: branch "preview" do Neon)
+#   e APP_ENV=staging. O build de produção marca o banco (app_meta) e o de prévia para se apontar para ele
+#   (scripts/db-guard.ts). Passo a passo: docs/ARQUITETURA_TECNICA.md §7.1.
 # Opcionais: CRON_SECRET (lembretes agendados), GEOCODER=off (desliga a localização de bairros).
 # Conferência: entre como administrador e abra Administração → Lançamento.
 [build]

@@ -7,7 +7,9 @@ import { Flash } from "@/components/status";
 import { Button, Input, PageTitle, Panel } from "@/components/ui";
 import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
-import { categories, locations, providers, users } from "@/server/db/schema";
+import { appMeta, categories, locations, providers, users } from "@/server/db/schema";
+import { emailTransportKind } from "@/server/email";
+import { legalComplete, legalInfo } from "@/lib/legal";
 import { getT } from "@/server/i18n";
 import { purgeDemoAction } from "../actions";
 
@@ -36,10 +38,10 @@ export default async function LaunchPage({ searchParams }: { searchParams: Promi
       return fallback;
     }
   };
-  const [schemaOk, [cats], [locs], [demoProv], [demoUsers], [realAdmins], [realApproved], [pending], meRow] = await Promise.all([
+  const [schemaOk, [cats], [locs], [demoProv], [demoUsers], [realAdmins], [realApproved], [pending], meRow, dbMark] = await Promise.all([
     q(async () => {
       const [r] = await db.execute<{ ok: boolean }>(
-        sql`select (to_regclass('public.rate_limits') is not null and exists (select 1 from information_schema.columns where table_name = 'ai_conversations' and column_name = 'origin_anon_key')) as ok`,
+        sql`select (to_regclass('public.email_tokens') is not null and to_regclass('public.app_meta') is not null and exists (select 1 from information_schema.columns where table_name = 'users' and column_name = 'email_verified_at')) as ok`,
       );
       return Boolean(r?.ok);
     }, false),
@@ -51,7 +53,12 @@ export default async function LaunchPage({ searchParams }: { searchParams: Promi
     db.select({ n: count() }).from(providers).where(and(eq(providers.isDemo, false), eq(providers.status, "APPROVED"))),
     db.select({ n: count() }).from(providers).where(and(eq(providers.isDemo, false), eq(providers.status, "PENDING_REVIEW"))),
     db.query.users.findFirst({ where: eq(users.id, me.id), columns: { isDemo: true } }),
+    q(async () => (await db.query.appMeta.findFirst({ where: eq(appMeta.key, "environment") }))?.value ?? null, null as string | null),
   ]);
+  const mail = emailTransportKind();
+  const mailOk = (mail === "resend" || mail === "smtp") && Boolean(process.env.MAIL_FROM);
+  const legal = legalInfo();
+  const legalOk = legalComplete(legal);
   const env = process.env.APP_ENV ?? "";
   const appUrl = process.env.APP_URL ?? "";
   const aiOn = (process.env.AI_PROVIDER ?? "anthropic") === "anthropic" && Boolean(process.env.ANTHROPIC_API_KEY);
@@ -114,14 +121,35 @@ export default async function LaunchPage({ searchParams }: { searchParams: Promi
       fix: pending.n ? t("Aprove em Fornecedores → Aprovar.", "Approve under Vendors → Approve.") : undefined,
     },
     {
-      status: "warn",
-      title: t("Termos de uso e política de privacidade", "Terms of use and privacy policy"),
-      detail: t("Os textos atuais são minutas. Revisão jurídica (LGPD) antes de divulgar amplamente.", "The current texts are drafts. Legal review (LGPD) before broad promotion."),
+      status: mailOk ? "ok" : "todo",
+      title: t("Envio de e-mails (código de confirmação e recuperação de senha)", "Email sending (confirmation code and password recovery)"),
+      detail: mailOk
+        ? t(`Envio por ${mail === "resend" ? "Resend" : "SMTP"}, remetente ${process.env.MAIL_FROM}.`, `Sending through ${mail === "resend" ? "Resend" : "SMTP"}, sender ${process.env.MAIL_FROM}.`)
+        : mail
+          ? t(`Envio em modo de teste (${mail}): os e-mails não chegam às pessoas.`, `Test sending mode (${mail}): emails don't reach people.`)
+          : t("Sem envio configurado: a confirmação de e-mail fica desligada e “Esqueci minha senha” não funciona.", "No sending configured: email confirmation is off and “Forgot password” doesn't work."),
+      fix: mailOk ? undefined : t("Netlify → Environment variables: RESEND_API_KEY (secreta) ou SMTP_URL, e MAIL_FROM (ex.: Planfest <nao-responda@seudominio.com.br>). O domínio do remetente precisa estar verificado no provedor (SPF/DKIM).", "Netlify → Environment variables: RESEND_API_KEY (secret) or SMTP_URL, and MAIL_FROM (e.g. Planfest <no-reply@yourdomain.com>). The sender domain must be verified with the provider (SPF/DKIM)."),
+    },
+    {
+      status: dbMark === "production" ? "ok" : env === "production" ? "todo" : "warn",
+      title: t("Banco de produção protegido", "Production database protected"),
+      detail: dbMark === "production"
+        ? t("Este banco está marcado como produção: deploys de prévia que apontarem para ele são interrompidos antes de migrar.", "This database is marked as production: preview deploys pointing at it stop before migrating.")
+        : t("Este banco ainda não foi marcado como produção.", "This database is not marked as production yet."),
+      fix: dbMark === "production" ? undefined : t("A marca é gravada no próximo deploy de produção (branch main). Antes disso, configure um banco próprio para as prévias (ver docs/ARQUITETURA_TECNICA.md).", "The mark is written on the next production deploy (main branch). Before that, set up a separate database for previews (see docs/ARQUITETURA_TECNICA.md)."),
+    },
+    {
+      status: legalOk ? "ok" : "todo",
+      title: t("Identificação do controlador e canal do encarregado (LGPD)", "Data controller identity and DPO channel (LGPD)"),
+      detail: legalOk
+        ? t(`${legal.name} · ${legal.document} · ${legal.privacyEmail}`, `${legal.name} · ${legal.document} · ${legal.privacyEmail}`)
+        : t("A política de privacidade mostra “[a definir]” no nome, CNPJ e e-mail do encarregado.", "The privacy policy shows “[to be defined]” for the name, company number and DPO email."),
+      fix: legalOk ? undefined : t("Netlify → Environment variables: LEGAL_NAME, LEGAL_DOCUMENT (CNPJ), LEGAL_ADDRESS, PRIVACY_EMAIL e DPO_NAME.", "Netlify → Environment variables: LEGAL_NAME, LEGAL_DOCUMENT, LEGAL_ADDRESS, PRIVACY_EMAIL and DPO_NAME."),
     },
     {
       status: "warn",
-      title: t("Recuperação de senha e confirmação de e-mail", "Password recovery and email confirmation"),
-      detail: t("Ainda não existem: quem esquecer a senha precisa falar com o suporte. Está no roadmap (envio de e-mail).", "Not available yet: anyone who forgets their password must contact support. It is on the roadmap (email sending)."),
+      title: t("Revisão por advogado inscrito na OAB", "Review by a licensed lawyer"),
+      detail: t("Termos e política foram revisados com base na LGPD, no Marco Civil, no CDC e no ECA Digital, mas a validação final cabe a um advogado (pontos em docs/REVISAO_JURIDICA_LGPD.md).", "Terms and policy were reviewed against Brazil's LGPD, Internet Civil Framework, Consumer Code and Digital ECA, but final validation belongs to a licensed lawyer (see docs/REVISAO_JURIDICA_LGPD.md)."),
     },
   ];
   const icon = (s: Status) =>

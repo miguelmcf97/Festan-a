@@ -522,7 +522,7 @@ function QuoteDialog({
   onClose: () => void; onRemove: (id: string) => void; onDone: () => void;
 }) {
   const [description, setDescription] = useState("");
-  const [result, setResult] = useState<{ ok: boolean; msg: string; needsLogin?: boolean } | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; msg: string; needsLogin?: boolean; needsVerify?: boolean } | null>(null);
   const [pending, start] = useTransition();
   const { lang, t } = useLang();
   const wdWarning = weekdayMismatch(description, eventDate, lang);
@@ -581,7 +581,7 @@ function QuoteDialog({
                     ),
                   });
                   onDone();
-                } else setResult({ ok: false, msg: r.error, needsLogin: r.needsLogin });
+                } else setResult({ ok: false, msg: r.error, needsLogin: r.needsLogin, needsVerify: r.needsVerify });
               });
             }}
           >
@@ -602,7 +602,12 @@ function QuoteDialog({
               <p className="mt-1 text-xs text-ink-soft">{t("Os fornecedores selecionados recebem estes dados do evento e seu nome. Seu telefone não é exibido.", "The selected vendors receive these event details and your name. Your phone number is not shown.")}</p>
             </div>
             {wdWarning && <Alert tone="warn">{wdWarning}</Alert>}
-            {result && !result.ok && <Alert tone="error">{result.msg}</Alert>}
+            {result && !result.ok && (
+              <Alert tone="error">
+                {result.msg}
+                {result.needsVerify && <> <a className="font-semibold underline" href={`/confirmar-email?next=${encodeURIComponent(next)}`}>{t("Confirmar agora", "Confirm now")}</a></>}
+              </Alert>
+            )}
             <Button type="submit" disabled={pending || selected.length === 0} className="w-full">
               {pending ? t("Enviando…", "Sending…") : t(`Enviar ${selected.length} ${selected.length === 1 ? "solicitação" : "solicitações"}`, `Send ${selected.length} ${selected.length === 1 ? "request" : "requests"}`)}
             </Button>

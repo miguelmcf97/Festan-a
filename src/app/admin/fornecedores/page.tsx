@@ -228,6 +228,7 @@ function Actions({ p, tab, newestFirst, t, hasDoc }: { p: Row; tab: TabKey; newe
         <Act decision="REJECT" label={t("Rejeitar", "Reject")} variant="ghost" />
       </>
     );
+  if (p.status === "APPROVED" && p.owner.status === "SUSPENDED") return <Act decision="REACTIVATE" label={t("Reativar conta", "Reactivate account")} />;
   if (p.status === "APPROVED")
     return (
       <>

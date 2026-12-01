@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BadgeCheck, MessageCircle, PiggyBank, ShieldCheck } from "lucide-react";
 import { HeroPrompt } from "@/components/hero-prompt";
+import { Flash } from "@/components/status";
 import { ProviderCard } from "@/components/provider-card";
 import { CategoryIcon, LinkButton } from "@/components/ui";
 import { listActiveCategories, providerCountByCategory, searchProviders } from "@/server/services/search";
@@ -11,7 +12,8 @@ import { getAiUsage } from "@/server/services/ai-usage";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
+  const { ok } = await searchParams;
   const { lang, t } = await getT();
   const user = await getCurrentUser();
   const anon = user ? null : await getAnonKey(false);
@@ -25,6 +27,7 @@ export default async function Home() {
 
   return (
     <>
+      {ok && <div className="mx-auto max-w-6xl px-4 pt-4"><Flash ok={ok} /></div>}
       <section className="scallop-bottom bg-pitanga pb-16 text-white">
         <div className="mx-auto grid max-w-6xl gap-10 px-4 pb-6 pt-12 sm:pt-16 lg:grid-cols-[1.1fr_1fr] lg:items-end">
           <div>

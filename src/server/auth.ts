@@ -7,13 +7,14 @@ import { redirect } from "next/navigation";
 import { db } from "./db";
 import { auditLogs, sessions, users } from "./db/schema";
 import { safeInternalPath } from "@/lib/safe-path";
+import { emailEnabled } from "./email";
 
 export const SESSION_COOKIE = "pf_session";
 export const ANON_COOKIE = "pf_anon";
 const SESSION_DAYS = 30;
 
 export type Role = "CONSUMER" | "PROVIDER" | "ADMIN";
-export type CurrentUser = { id: string; name: string; email: string; role: Role };
+export type CurrentUser = { id: string; name: string; email: string; role: Role; emailVerified: boolean };
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -68,14 +69,14 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const rows = await db
-    .select({ id: users.id, name: users.name, email: users.email, role: users.role, status: users.status })
+    .select({ id: users.id, name: users.name, email: users.email, role: users.role, status: users.status, emailVerifiedAt: users.emailVerifiedAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, new Date())))
     .limit(1);
   const u = rows[0];
   if (!u || u.status !== "ACTIVE") return null;
-  return { id: u.id, name: u.name, email: u.email, role: u.role };
+  return { id: u.id, name: u.name, email: u.email, role: u.role, emailVerified: u.emailVerifiedAt !== null };
 }
 
 /** Painel inicial de cada papel. */
@@ -91,13 +92,15 @@ export function safeNext(next: string | null | undefined): string | null {
 const DASHBOARD_ROOTS = /^\/(painel|fornecedor|admin)\/?$/;
 
 /**
- * Exige login (e opcionalmente um papel). Sem sessão → /entrar.
+ * Exige login (e opcionalmente um papel). Sem sessão → /entrar. E-mail não confirmado → /confirmar-email.
  * Papel errado num painel inicial (/painel, /fornecedor, /admin) → painel do próprio papel;
  * em outras páginas → /acesso-negado.
  */
 export async function requireUser(roles?: Role[], next?: string): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) redirect(`/entrar${next ? `?next=${encodeURIComponent(next)}` : ""}`);
+  // e-mail ainda não confirmado: nada de área privada até digitar o código (quando há envio de e-mail)
+  if (!user.emailVerified && emailEnabled()) redirect(`/confirmar-email${next ? `?next=${encodeURIComponent(next)}` : ""}`);
   if (roles && !roles.includes(user.role)) redirect(next && DASHBOARD_ROOTS.test(next) ? dashboardFor(user.role) : "/acesso-negado");
   return user;
 }

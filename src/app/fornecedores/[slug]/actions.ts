@@ -1,6 +1,7 @@
 "use server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { emailEnabled } from "@/server/email";
 import type { FormState } from "@/app/auth-actions";
 import { EVENT_TYPE_LABEL, reaisToCents } from "@/lib/format";
 import { audit, getCurrentUser } from "@/server/auth";
@@ -28,6 +29,7 @@ export async function directQuoteAction(_: FormState, fd: FormData): Promise<For
   const user = await getCurrentUser();
   if (!user) return { error: "Entre na sua conta para pedir orçamento." };
   if (user.role !== "CONSUMER") return { error: "Use uma conta de cliente para pedir orçamentos." };
+  if (!user.emailVerified && emailEnabled()) return { error: "Confirme seu e-mail para pedir orçamentos. Use o aviso no topo da página para digitar o código." };
   const raw = Object.fromEntries([...fd.entries()].filter(([, v]) => v !== ""));
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.issues[0].message };

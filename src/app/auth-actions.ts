@@ -8,6 +8,10 @@ import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
 import { LIMITS, rateLimit } from "@/server/security/rate-limit";
 import { safeInternalPath } from "@/lib/safe-path";
+import { emailEnabled } from "@/server/email";
+import { TERMS_VERSION } from "@/lib/legal";
+import { getT } from "@/server/i18n";
+import { sendVerificationCode } from "@/server/services/email-tokens";
 
 export type FormState = { error?: string; fieldErrors?: Record<string, string>; ok?: boolean; message?: string } | undefined;
 
@@ -45,7 +49,13 @@ export async function loginAction(_: FormState, fd: FormData): Promise<FormState
   await claimAnonymous(user.id, await getAnonKey(false));
   await audit(user.id, "auth.login", "user", user.id);
   const fallback = user.role === "ADMIN" ? "/admin" : user.role === "PROVIDER" ? "/fornecedor" : "/painel";
-  redirect(safeNext(fd.get("next"), fallback));
+  const target = safeNext(fd.get("next"), fallback);
+  if (!user.emailVerifiedAt && emailEnabled()) {
+    // conta ainda sem e-mail confirmado: manda um código (se não houver um recente) e pede para digitar
+    await sendVerificationCode(user.id, (await getT()).lang, { reuseActive: true });
+    redirect(`/confirmar-email?next=${encodeURIComponent(target)}`);
+  }
+  redirect(target);
 }
 
 const signupSchema = z.object({
@@ -53,7 +63,7 @@ const signupSchema = z.object({
   email: z.string().trim().toLowerCase().email("E-mail inválido"),
   phone: z.string().trim().max(20).optional(),
   password: z.string().min(8, "A senha precisa ter pelo menos 8 caracteres").max(128),
-  consent: z.literal("on", { message: "É preciso aceitar os termos e a política de privacidade" }),
+  consent: z.literal("on", { message: "É preciso ter 18 anos ou mais e aceitar os termos de uso" }),
   marketing: z.string().optional(),
 });
 
@@ -83,6 +93,11 @@ export async function signupAction(_: FormState, fd: FormData): Promise<FormStat
     .returning();
   await createSession(u.id);
   await claimAnonymous(u.id, await getAnonKey(false));
-  await audit(u.id, "auth.signup", "user", u.id);
-  redirect(safeNext(fd.get("next"), "/painel"));
+  await audit(u.id, "auth.signup", "user", u.id, { termsVersion: TERMS_VERSION, marketing: parsed.data.marketing === "on" });
+  const target = safeNext(fd.get("next"), "/painel");
+  if (emailEnabled()) {
+    await sendVerificationCode(u.id, (await getT()).lang);
+    redirect(`/confirmar-email?next=${encodeURIComponent(target)}`);
+  }
+  redirect(target);
 }

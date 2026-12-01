@@ -142,8 +142,10 @@ Testes locais do caminho com LLM sem chave de API: `node tests/mock-anthropic.mj
 | Enumeração de contas | mesma mensagem para e-mail inexistente e senha errada |
 | Dados pessoais | CPF/CNPJ nunca exibido (mascarado no admin); telefone/e-mail do cliente só para o fornecedor após contratação confirmada (e vice-versa); IA não recebe dados sensíveis |
 | Auditoria | `audit_logs` para login, cadastro, decisões de admin, propostas, aceites, cancelamentos |
-| Consentimento | aceite de termos com data (`lgpd_consent_at`); marketing opcional |
-| Direitos do titular | status `ANONYMIZED` previsto; rotina de anonimização na Fase 2 |
+| Consentimento | aceite de termos com data (`lgpd_consent_at`) e versão (`TERMS_VERSION` no `audit_logs`); 18+ declarado no aceite; marketing opcional e revogável em Minha conta |
+| E-mail | código de 6 dígitos (15 min, 5 tentativas, hash SHA-256) para confirmar o endereço; `requireUser` manda contas não confirmadas para `/confirmar-email` quando há envio configurado; recuperação de senha por link de uso único (30 min, só hash no banco, encerra todas as sessões); links sempre com `APP_URL` (nunca o cabeçalho Host) |
+| Direitos do titular | Minha conta (`/conta`): correção, consentimento, troca de senha, exportação JSON (`/api/conta/exportar`) e exclusão com anonimização (`anonymizeAccount`) |
+| Prazos de guarda | `runRetention()` (1×/dia, após uma resposta ou pelo cron): visitantes 90 dias, sessões vencidas, códigos 30 dias, IP de auditoria após 12 meses |
 | Backups | `pg_dump` diário, 14 dias locais + cópia externa criptografada (rclone) |
 
 ## 7. Infraestrutura na VPS
@@ -154,6 +156,18 @@ Testes locais do caminho com LLM sem chave de API: `node tests/mock-anthropic.mj
 - **Monitoramento:** `/api/health` (app + banco) em serviço de uptime externo; logs JSON com rotação no Docker; alertas de disco/memória do provedor da VPS. Fase 2: Sentry para erros e painel de custo de IA.
 - **SSL e domínio:** certbot no Nginx; redirecionamento 80→443; HSTS.
 - **Regras operacionais:** seed demo é bloqueado com `APP_ENV=production`; nenhuma operação destrutiva em produção sem autorização registrada.
+
+### 7.1 Netlify + Neon: bancos de produção e de prévia (desde 01/12/2026)
+
+- **Produção:** site na Netlify (branch `main`) e banco no Neon. A Netlify roda `npm run build:netlify`: `db:guard check` → migrações → seed só se vazio → `db:guard mark` → build.
+- **Marca de produção:** o build de produção grava `app_meta.environment = production` no banco. Um build de prévia (deploy preview / branch deploy) que encontrar essa marca **para antes de migrar**, com a explicação no log. Exceção consciente: `ALLOW_PREVIEW_ON_PRODUCTION_DB=1` (não recomendado).
+- **Banco das prévias (passo a passo):**
+  1. Neon → projeto do Planfest → Branches → **New branch** `preview`, a partir de `main`, de preferência **schema-only** (sem copiar dados pessoais de produção). Se criar com dados, rode a remoção de dados reais antes de usar.
+  2. Copie a connection string da branch `preview` (com `-pooler` e `sslmode=require`).
+  3. Netlify → Project configuration → Environment variables → `DATABASE_URL` → **Edit** → valores por contexto: *Production* = banco `main`; *Deploy Previews* e *Branch deploys* = branch `preview`. Faça o mesmo com `APP_ENV` (`production` × `staging`).
+  4. Na prévia, o build aplica as migrações do PR na branch `preview` e cria os dados de demonstração se ela estiver vazia. Produção só muda quando o PR é mesclado.
+- **Plano do Neon para produção:** o plano Free funciona, mas o banco hiberna após 5 min sem uso (a 1ª requisição depois disso demora alguns segundos), a restauração cobre só 6 horas e não há SLA. Para divulgar, o recomendado é o **Launch** (cobrado por uso, sem mínimo; restauração de até 7 dias; hibernação pode ser desligada). Região: o projeto deve ficar na mesma região das funções da Netlify (padrão: Ohio/`us-east-2`); se a região do Neon for São Paulo, mude a região das funções para `gru` na Netlify, ou crie o projeto Neon em `aws-us-east-2`.
+- **Conexão:** use a URL com `-pooler` (PgBouncer); `src/server/db/index.ts` já desliga prepared statements nesse caso e abre 1 conexão por função.
 
 ## 8. Caminho de escala
 

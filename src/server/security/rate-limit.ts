@@ -35,4 +35,10 @@ export const LIMITS = {
   mediaUpload: { limit: 30, windowMs: 60 * 60_000 },
   aiChat: { limit: 30, windowMs: 60 * 60_000 }, // mensagens/hora por usuário ou visitante
   quoteRequest: { limit: 20, windowMs: 24 * 60 * 60_000 },
+  codeSendGap: { limit: 1, windowMs: 60_000 }, // um código por minuto por conta
+  codeSend: { limit: 6, windowMs: 60 * 60_000 }, // códigos por hora por conta
+  codeCheckIp: { limit: 30, windowMs: 15 * 60_000 }, // tentativas de código por IP
+  resetEmail: { limit: 3, windowMs: 60 * 60_000 }, // pedidos de redefinição por e-mail
+  resetIp: { limit: 10, windowMs: 60 * 60_000 }, // pedidos de redefinição por IP
+  accountDelete: { limit: 5, windowMs: 60 * 60_000 },
 } as const;

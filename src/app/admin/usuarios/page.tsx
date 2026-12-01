@@ -95,7 +95,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
             {list.map((u) => (
               <tr key={u.id}>
                 <td className="py-2">{u.name}{u.isDemo && <span className="ml-1 text-xs text-ink-soft">(demo)</span>}</td>
-                <td>{u.email}</td>
+                <td>{u.email}{!u.emailVerifiedAt && u.status !== "ANONYMIZED" && <span className="ml-1 text-xs text-pitanga-dark">({t("não confirmado", "unconfirmed")})</span>}</td>
                 <td>{ROLE[u.role]}</td>
                 <td>{formatDate(u.createdAt, lang)}</td>
                 <td><Badge tone={u.status === "ACTIVE" ? "green" : "red"}>{u.status === "ACTIVE" ? t("Ativo", "Active") : u.status === "SUSPENDED" ? t("Suspenso", "Suspended") : t("Anonimizado", "Anonymized")}</Badge></td>
@@ -114,7 +114,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
                         <Button size="sm" variant="ghost">{t("Tirar acesso de admin", "Remove admin access")}</Button>
                       </form>
                     )}
-                    {u.role !== "ADMIN" && u.status !== "ANONYMIZED" && (
+                    {u.id !== me.id && u.status !== "ANONYMIZED" && (
                       <form action={userStatusAction}>
                         <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="status" value={u.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"} />
                         <Button size="sm" variant="ghost">{u.status === "ACTIVE" ? t("Suspender", "Suspend") : t("Reativar", "Reactivate")}</Button>

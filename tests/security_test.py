@@ -141,6 +141,16 @@ with sync_playwright() as p:
     r = req.get(f"{B}/api/health")
     check("/api/health não expõe região/infra", "region" not in r.text(), r.text()[:120])
 
+    # 12. Conta, e-mail e LGPD (01/12/2026)
+    check("/api/conta/exportar sem login responde 401", req.get(f"{B}/api/conta/exportar").status == 401)
+    r = req.get(f"{B}/conta", max_redirects=0)
+    check("/conta sem login redireciona para /entrar", r.status in (303, 307, 308) and "/entrar" in (r.headers.get("location") or ""), str(r.status))
+    r = req.get(f"{B}/redefinir-senha?token=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    check("token de redefinição inventado é recusado", "venceu ou já foi usado" in r.text())
+    check("página de redefinição não envia Referer", 'name="referrer" content="no-referrer"' in r.text())
+    r = req.get(f"{B}/confirmar-email", max_redirects=0)
+    check("/confirmar-email sem login redireciona para /entrar", r.status in (303, 307, 308) and "/entrar" in (r.headers.get("location") or ""), str(r.status))
+
     br.close()
 
 bad = [n for n, ok in results if not ok]

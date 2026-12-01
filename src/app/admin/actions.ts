@@ -1,5 +1,5 @@
 "use server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -43,6 +43,8 @@ export async function providerDecisionAction(fd: FormData) {
   if (decision === "VERIFY") Object.assign(patch, { verification: "VERIFIED", verifiedAt: new Date() });
   if (decision === "UNVERIFY") Object.assign(patch, { verification: "UNVERIFIED", verifiedAt: null });
   await db.update(providers).set(patch).where(eq(providers.id, id));
+  // Reativar o fornecedor também reativa a conta do dono, se ela tiver sido suspensa em Usuários
+  if (decision === "REACTIVATE") await db.update(users).set({ status: "ACTIVE" }).where(and(eq(users.id, prov!.ownerId), eq(users.status, "SUSPENDED")));
   await audit(admin.id, `provider.${decision.toLowerCase()}`, "provider", id, decision === "VERIFY" ? { checked: true } : undefined);
   const msgs: Record<string, [string, string]> = {
     APPROVE: ["Cadastro aprovado", "Seu perfil já aparece no catálogo e nas recomendações da IA."],
@@ -139,6 +141,8 @@ export async function userStatusAction(fd: FormData) {
   const id = s.parse(fd.get("userId"));
   if (id === admin.id) done("/admin/usuarios", "Você não pode alterar a própria conta.");
   const status = z.enum(["ACTIVE", "SUSPENDED"]).parse(fd.get("status"));
+  const target = await db.query.users.findFirst({ where: eq(users.id, id), columns: { status: true } });
+  if (!target || target.status === "ANONYMIZED") fail("/admin/usuarios", "Contas anonimizadas não podem ser reativadas.");
   await db.update(users).set({ status }).where(eq(users.id, id));
   if (status === "SUSPENDED") await db.delete(sessions).where(eq(sessions.userId, id));
   await audit(admin.id, `user.${status.toLowerCase()}`, "user", id);

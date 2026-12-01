@@ -1,6 +1,7 @@
 "use server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { emailEnabled } from "@/server/email";
 import { eventTypeLabel, formatBRL, formatDate } from "@/lib/format";
 import { getT } from "@/server/i18n";
 import { audit, getAnonKey, getCurrentUser } from "@/server/auth";
@@ -15,13 +16,14 @@ const schema = z.object({
   description: z.string().trim().min(10, "Descreva rapidamente o que você precisa").max(2000),
 });
 
-export type QuoteActionResult = { ok: true; created: number; skipped: number } | { ok: false; error: string; needsLogin?: boolean };
+export type QuoteActionResult = { ok: true; created: number; skipped: number } | { ok: false; error: string; needsLogin?: boolean; needsVerify?: boolean };
 
 export async function requestQuotesAction(input: z.infer<typeof schema>): Promise<QuoteActionResult> {
   const user = await getCurrentUser();
   const { t } = await getT();
   if (!user) return { ok: false, error: t("Entre ou crie sua conta para enviar solicitações.", "Sign in or create an account to send requests."), needsLogin: true };
   if (user.role !== "CONSUMER") return { ok: false, error: t("Somente contas de cliente podem pedir orçamentos.", "Only customer accounts can request quotes.") };
+  if (!user.emailVerified && emailEnabled()) return { ok: false, error: t("Confirme seu e-mail para enviar solicitações.", "Confirm your email to send requests."), needsVerify: true };
   const parsed = schema.safeParse(input);
   if (!parsed.success) return { ok: false, error: t(parsed.error.issues[0]?.message ?? "Dados inválidos", "Describe briefly what you need (at least 10 characters).") };
   const rl = await rateLimit(`quote:${user.id}`, LIMITS.quoteRequest.limit, LIMITS.quoteRequest.windowMs);

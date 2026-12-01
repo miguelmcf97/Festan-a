@@ -46,8 +46,7 @@ const EN: Record<string, string> = {
   "Informe a senha": "Enter your password",
   "Senha com pelo menos 8 caracteres": "Password with at least 8 characters",
   "Telefone com DDD": "Phone number with area code",
-  "É preciso aceitar os termos": "You need to accept the terms",
-  "É preciso aceitar os termos e a política de privacidade": "You need to accept the terms and the privacy policy",
+  "É preciso ter 18 anos ou mais e aceitar os termos de uso": "You must be 18 or older and accept the terms of use",
   "Escolha uma nota de 1 a 5": "Choose a rating from 1 to 5",
   "Documento inválido": "Invalid document number",
   "Dados inválidos": "Invalid data",
@@ -111,6 +110,11 @@ const EN: Record<string, string> = {
   "Status atualizado.": "Status updated.",
   "Usuário atualizado.": "User updated.",
   "Você não pode alterar a própria conta.": "You cannot change your own account.",
+  "Contas anonimizadas não podem ser reativadas.": "Anonymized accounts can't be reactivated.",
+  // contas, e-mail e LGPD
+  "Confirme seu e-mail para pedir orçamentos. Use o aviso no topo da página para digitar o código.": "Confirm your email to request quotes. Use the notice at the top of the page to enter the code.",
+  "Senha alterada. Entre com a nova senha.": "Password changed. Sign in with the new password.",
+  "Sua conta foi excluída. Obrigado por ter usado o Planfest.": "Your account was deleted. Thank you for using Planfest.",
 };
 
 /** Traduz uma mensagem de retorno; se não houver tradução, devolve o texto original. */

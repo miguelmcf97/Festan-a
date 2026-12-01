@@ -148,3 +148,24 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 - A faixa "Ambiente de demonstração" só aparece enquanto houver dados demo e nunca com `APP_ENV=production`. As contas demo só aparecem na tela de login com `APP_ENV=development`.
 - Em produção, o seed só roda com `--if-empty` e, num banco vazio, cria apenas categorias e bairros de referência.
 - Limites de tentativas (login, cadastro, IA, uploads, pedidos) ficam no banco (`rate_limits`). Login: 8 por IP+e-mail, 15 por conta (de qualquer IP) e 40 por IP, a cada 15 min.
+- Suspender/reativar (Usuários): vale para qualquer conta, inclusive administradoras, exceto a própria e as anonimizadas. Reativar um fornecedor (Fornecedores → Reativar conta) também reativa a conta do dono se ela estava suspensa.
+
+## Contas: e-mail, senha e exclusão (desde 01/12/2026)
+
+- **Confirmação de e-mail:** ao criar conta (cliente ou fornecedor) a pessoa recebe um código de 6 números, válido por 15 minutos, com 5 tentativas. Enquanto não confirmar, nenhuma área privada abre (`requireUser` → `/confirmar-email`) e pedidos de orçamento são recusados. Reenvio: 1 por minuto e 6 por hora por conta. Antes de confirmar, a pessoa pode corrigir um e-mail digitado errado.
+- A confirmação só é exigida quando o site consegue enviar e-mails (`RESEND_API_KEY` ou `SMTP_URL`). Contas anteriores a 01/12/2026 foram marcadas como confirmadas; contas sem confirmação recebem o código no próximo login.
+- **Esqueci minha senha:** a resposta é sempre a mesma, exista ou não a conta. O link vale 30 minutos, funciona uma vez, só chega a contas ativas e reais e invalida os links anteriores. Ao trocar a senha, todas as sessões são encerradas e a pessoa recebe um aviso de "senha alterada". Limites: 3 pedidos/hora por e-mail e 10/hora por IP.
+- **Minha conta (`/conta`):** correção de nome e celular, consentimento de novidades (revogável), troca de senha (encerra as outras sessões), exportação dos dados em JSON e exclusão da conta.
+- **Exclusão:** pede a senha e a palavra EXCLUIR. Bloqueada se houver reserva ou contratação em andamento (evento futuro ou sem data). Solicitações abertas são canceladas pelas regras normais (a outra parte é avisada). Apaga nome, e-mail, celular, senha, conversas com a IA, notificações, eventos sem solicitação e, para fornecedor, fotos, documento, agenda e contatos do perfil (o perfil sai do catálogo). Mantém, sem identificação, solicitações, propostas, contratações e avaliações. Contas de administrador não se excluem por aqui.
+
+## Privacidade: prazos de guarda (desde 01/12/2026)
+
+| Dado | Prazo |
+|---|---|
+| Planejamento de visitante sem conta (eventos e conversas) | 90 dias sem uso |
+| Sessões | apagadas ao vencer (30 dias) |
+| Códigos e links de e-mail | registros apagados em 30 dias |
+| IP nos registros de auditoria | removido após 12 meses (Marco Civil exige 6) |
+| Negociações de conta excluída | até 5 anos, sem nome nem contato |
+
+Executado por `runRetention()` no máximo uma vez por dia (após uma resposta do site ou pelo `/api/cron/lembretes`). Política completa em `/privacidade`; versão dos termos em `src/lib/legal.ts` (`TERMS_VERSION`).

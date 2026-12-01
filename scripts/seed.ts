@@ -209,17 +209,17 @@ async function main() {
   const [admin, cliente, cliente2, fornecedorUser] = await db
     .insert(s.users)
     .values([
-      { name: "Admin Planfest", email: "admin@planfest.demo", passwordHash: pw, role: "ADMIN", lgpdConsentAt: now, isDemo: true },
-      { name: "Marina Souza (demo)", email: "cliente@planfest.demo", passwordHash: pw, role: "CONSUMER", lgpdConsentAt: now, isDemo: true },
-      { name: "Rafael Lima (demo)", email: "cliente2@planfest.demo", passwordHash: pw, role: "CONSUMER", lgpdConsentAt: now, isDemo: true },
-      { name: "Paula Ventania (demo)", email: "fornecedor@planfest.demo", passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, isDemo: true },
+      { name: "Admin Planfest", email: "admin@planfest.demo", passwordHash: pw, role: "ADMIN", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true },
+      { name: "Marina Souza (demo)", email: "cliente@planfest.demo", passwordHash: pw, role: "CONSUMER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true },
+      { name: "Rafael Lima (demo)", email: "cliente2@planfest.demo", passwordHash: pw, role: "CONSUMER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true },
+      { name: "Paula Ventania (demo)", email: "fornecedor@planfest.demo", passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true },
     ])
     .returning();
 
   const created: (typeof s.providers.$inferSelect)[] = [];
   for (const [i, p] of PROVIDERS.entries()) {
     const [name, slugs, li, radius, pmin, pmax, note, ming, maxg, verified, tone, pitch] = p;
-    const owner = i === 0 ? fornecedorUser : (await db.insert(s.users).values({ name: `Responsável ${name}`, email: `fornecedor${i}@planfest.demo`, passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, isDemo: true }).returning())[0];
+    const owner = i === 0 ? fornecedorUser : (await db.insert(s.users).values({ name: `Responsável ${name}`, email: `fornecedor${i}@planfest.demo`, passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true }).returning())[0];
     const [prov] = await db
       .insert(s.providers)
       .values({
@@ -244,7 +244,7 @@ async function main() {
   }
 
   // Um fornecedor pendente de aprovação e um ainda não verificado — para demonstrar o fluxo do admin
-  const pendUser = (await db.insert(s.users).values({ name: "Jorge Festas (demo)", email: "pendente@planfest.demo", passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, isDemo: true }).returning())[0];
+  const pendUser = (await db.insert(s.users).values({ name: "Jorge Festas (demo)", email: "pendente@planfest.demo", passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true }).returning())[0];
   const [pend] = await db.insert(s.providers).values({
     ownerId: pendUser.id, slug: "jorge-som-e-luz", tradeName: "Jorge Som e Luz", docType: "CPF", document: "00000000000",
     responsibleName: "Jorge (demo)", email: "pendente@planfest.demo", phone: "(21) 90000-0000", locationId: locs[9].id,
@@ -270,7 +270,7 @@ async function main() {
   };
   const extraReviewers = await db
     .insert(s.users)
-    .values(["Carla M.", "João P.", "Fernanda R.", "Lucas T."].map((n, i) => ({ name: `${n} (demo)`, email: `avaliador${i + 1}@planfest.demo`, passwordHash: pw, role: "CONSUMER" as const, lgpdConsentAt: now, isDemo: true })))
+    .values(["Carla M.", "João P.", "Fernanda R.", "Lucas T."].map((n, i) => ({ name: `${n} (demo)`, email: `avaliador${i + 1}@planfest.demo`, passwordHash: pw, role: "CONSUMER" as const, lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true })))
     .returning();
   const reviewers = [cliente2, cliente, ...extraReviewers];
   for (const [i, prov] of created.entries()) {
