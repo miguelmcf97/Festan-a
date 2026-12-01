@@ -19,8 +19,22 @@ type Transport = { kind: "resend" | "smtp" | "outbox" | "console"; send: (m: Mai
 
 const isProd = () => process.env.APP_ENV === "production";
 
+/**
+ * Remetente. Sem MAIL_FROM: no SMTP usa a própria conta (o Gmail exige isso) e na Resend o
+ * remetente de testes dela (só entrega no e-mail do dono da conta Resend — serve para conferir).
+ */
 export function mailFrom(): string {
-  return process.env.MAIL_FROM?.trim() || "Planfest <nao-responda@planfest.com.br>";
+  const explicit = process.env.MAIL_FROM?.trim();
+  if (explicit) return explicit;
+  if (!process.env.RESEND_API_KEY && process.env.SMTP_USER) return `Planfest <${process.env.SMTP_USER.trim()}>`;
+  if (process.env.RESEND_API_KEY) return "Planfest <onboarding@resend.dev>";
+  return "Planfest <nao-responda@planfest.com.br>";
+}
+
+/** Senha de app do Gmail aparece com espaços ("abcd efgh ijkl mnop"); o SMTP precisa dela sem. */
+function smtpPass(): string {
+  const raw = process.env.SMTP_PASS ?? "";
+  return /gmail\.com$/i.test(process.env.SMTP_HOST ?? "") ? raw.replace(/\s+/g, "") : raw;
 }
 
 let cached: Transport | null | undefined;
@@ -53,7 +67,7 @@ function resolveTransport(): Transport | null {
               host: process.env.SMTP_HOST,
               port,
               secure: port === 465,
-              auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? "" } : undefined,
+              auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER.trim(), pass: smtpPass() } : undefined,
               connectionTimeout: 10_000,
               greetingTimeout: 10_000,
             });
@@ -99,15 +113,30 @@ export function emailTransportKind(): Transport["kind"] | null {
 }
 
 export async function sendMail(m: Mail): Promise<boolean> {
+  return (await sendMailDetailed(m)).ok;
+}
+
+/** Como sendMail, mas devolve a mensagem de erro do provedor (para o e-mail de teste do Lançamento). */
+export async function sendMailDetailed(m: Mail): Promise<{ ok: true } | { ok: false; error: string }> {
   const t = transport();
-  if (!t) return false;
+  if (!t) return { ok: false, error: "Nenhum envio configurado (RESEND_API_KEY ou SMTP_HOST/SMTP_URL)." };
   try {
     await t.send(m);
-    return true;
+    return { ok: true };
   } catch (e) {
-    console.error("[e-mail] falha no envio:", e instanceof Error ? e.message : e);
-    return false;
+    const error = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+    console.error("[e-mail] falha no envio:", error);
+    return { ok: false, error };
   }
+}
+
+export function testMail(to: string): Mail {
+  return {
+    to,
+    subject: "Planfest: teste de envio de e-mail",
+    text: "Se você recebeu esta mensagem, o envio de e-mails do Planfest está funcionando (código de confirmação e recuperação de senha).",
+    html: layout("Envio de e-mail funcionando", "<p>Se você recebeu esta mensagem, o código de confirmação e a recuperação de senha do Planfest já podem ser enviados.</p>", "Mensagem de teste enviada pela Administração → Lançamento."),
+  };
 }
 
 /**
@@ -117,6 +146,9 @@ export async function sendMail(m: Mail): Promise<boolean> {
 export async function appBaseUrl(): Promise<string> {
   const fromEnv = process.env.APP_URL?.trim().replace(/\/$/, "");
   if (fromEnv) return fromEnv;
+  // Netlify: endereço principal do site, gravado no build (next.config.ts) — confiável
+  const netlify = process.env.NETLIFY_SITE_URL?.trim().replace(/\/$/, "");
+  if (isProd() && netlify) return netlify;
   if (isProd()) throw new Error("APP_URL não configurado");
   const h = await headers();
   const host = h.get("host") ?? "localhost:3000";

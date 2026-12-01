@@ -26,7 +26,10 @@ const nextConfig: NextConfig = {
   // imagem Docker enxuta para a VPS; na Netlify o adaptador oficial cuida do empacotamento
   output: process.env.NETLIFY ? undefined : "standalone",
   poweredByHeader: false,
-  serverExternalPackages: ["postgres", "bcryptjs"],
+  serverExternalPackages: ["postgres", "bcryptjs", "nodemailer"],
+  // Endereço principal do site na Netlify (variável de build URL): base dos links de e-mail em
+  // produção quando APP_URL não foi definido. Vem da Netlify, nunca da requisição.
+  env: { NETLIFY_SITE_URL: process.env.URL ?? "" },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

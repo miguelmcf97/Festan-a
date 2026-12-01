@@ -30,4 +30,24 @@ describe("e-mails transacionais", async () => {
     await expect(mail.appBaseUrl()).resolves.toBe("https://planfest.com.br");
     process.env = old;
   });
+
+  it("remetente padrão: conta do SMTP (Gmail) ou remetente de testes da Resend", () => {
+    const old = { ...process.env };
+    delete process.env.MAIL_FROM; delete process.env.RESEND_API_KEY;
+    process.env.SMTP_USER = "miguel@gmail.com";
+    expect(mail.mailFrom()).toBe("Planfest <miguel@gmail.com>");
+    process.env.RESEND_API_KEY = "re_x";
+    expect(mail.mailFrom()).toBe("Planfest <onboarding@resend.dev>");
+    process.env.MAIL_FROM = "Planfest <oi@planfest.com.br>";
+    expect(mail.mailFrom()).toBe("Planfest <oi@planfest.com.br>");
+    process.env = old;
+  });
+
+  it("em produção sem APP_URL usa o endereço da Netlify gravado no build", async () => {
+    const old = { ...process.env };
+    process.env.APP_ENV = "production"; delete process.env.APP_URL;
+    process.env.NETLIFY_SITE_URL = "https://festan-a.netlify.app/";
+    await expect(mail.appBaseUrl()).resolves.toBe("https://festan-a.netlify.app");
+    process.env = old;
+  });
 });

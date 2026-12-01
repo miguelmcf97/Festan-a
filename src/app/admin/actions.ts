@@ -12,6 +12,8 @@ import { getT } from "@/server/i18n";
 import { invalidateCatalogCache } from "@/server/services/catalog-cache";
 import { notify, refreshProviderMetrics } from "@/server/services/quotes";
 import { purgeDemoData } from "@/server/services/demo-data";
+import { sendMailDetailed, testMail } from "@/server/email";
+import { rateLimit } from "@/server/security/rate-limit";
 
 const s = z.string().min(1);
 function done(path: string, msg: string): never {
@@ -190,4 +192,15 @@ export async function purgeDemoAction(fd: FormData) {
   invalidateCatalogCache();
   revalidatePath("/", "layout");
   done("/admin/lancamento", `Dados de demonstração removidos: ${result.fornecedores ?? 0} fornecedores e ${result.usuarios ?? 0} contas.`);
+}
+
+/** Envia um e-mail de teste para o próprio administrador e mostra o erro do provedor, se houver. */
+export async function sendTestEmailAction() {
+  const admin = await requireUser(["ADMIN"]);
+  const rl = await rateLimit(`mailtest:${admin.id}`, 5, 15 * 60_000);
+  if (!rl.ok) fail("/admin/lancamento", "Muitos testes seguidos. Aguarde alguns minutos.");
+  const r = await sendMailDetailed(testMail(admin.email));
+  await audit(admin.id, "email.test", "platform", "email", { ok: r.ok });
+  if (!r.ok) fail("/admin/lancamento", `O envio falhou: ${r.error}`);
+  done("/admin/lancamento", `E-mail de teste enviado para ${admin.email}. Confira a caixa de entrada e o spam.`);
 }

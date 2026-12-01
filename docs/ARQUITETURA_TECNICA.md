@@ -166,8 +166,17 @@ Testes locais do caminho com LLM sem chave de API: `node tests/mock-anthropic.mj
   2. Copie a connection string da branch `preview` (com `-pooler` e `sslmode=require`).
   3. Netlify → Project configuration → Environment variables → `DATABASE_URL` → **Edit** → valores por contexto: *Production* = banco `main`; *Deploy Previews* e *Branch deploys* = branch `preview`. Faça o mesmo com `APP_ENV` (`production` × `staging`).
   4. Na prévia, o build aplica as migrações do PR na branch `preview` e cria os dados de demonstração se ela estiver vazia. Produção só muda quando o PR é mesclado.
-- **Plano do Neon para produção:** o plano Free funciona, mas o banco hiberna após 5 min sem uso (a 1ª requisição depois disso demora alguns segundos), a restauração cobre só 6 horas e não há SLA. Para divulgar, o recomendado é o **Launch** (cobrado por uso, sem mínimo; restauração de até 7 dias; hibernação pode ser desligada). Região: o projeto deve ficar na mesma região das funções da Netlify (padrão: Ohio/`us-east-2`); se a região do Neon for São Paulo, mude a região das funções para `gru` na Netlify, ou crie o projeto Neon em `aws-us-east-2`.
+- **Plano do Neon para produção:** o plano Free funciona, mas o banco hiberna após 5 min sem uso (a 1ª requisição depois disso demora alguns segundos), a restauração cobre só 6 horas e não há SLA. Para divulgar, o recomendado é o **Launch** (cobrado por uso, sem mínimo; restauração de até 7 dias; hibernação pode ser desligada). Região (decisão de 01/12/2026: tudo em São Paulo): banco Neon em `aws-sa-east-1` e funções da Netlify em `gru` (São Paulo). A escolha de região das funções exige plano pago da Netlify; enquanto o site estiver no plano gratuito as funções rodam em Ohio e cada consulta ao banco atravessa o continente.
 - **Conexão:** use a URL com `-pooler` (PgBouncer); `src/server/db/index.ts` já desliga prepared statements nesse caso e abre 1 conexão por função.
+
+### 7.2 Envio de e-mails (código de confirmação e recuperação de senha)
+
+Sem uma destas configurações o site não envia e-mails: a confirmação fica desligada e "Esqueci minha senha" responde normalmente, mas nada chega.
+
+- **Gmail (rápido, sem domínio próprio; até ~500 e-mails/dia):** na conta Google, ative a verificação em duas etapas e crie uma *senha de app* (Conta Google → Segurança → Senhas de app). Na Netlify (contexto Production; repita em Deploy Previews se quiser testar lá): `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER=<seu Gmail>`, `SMTP_PASS=<senha de app>` (marcar como secreta). O remetente vira o próprio Gmail.
+- **Domínio próprio (recomendado para divulgar):** registre o domínio (ex.: registro.br), crie conta na Resend, verifique o domínio (registros SPF/DKIM no DNS) e defina `RESEND_API_KEY` (secreta) e `MAIL_FROM=Planfest <nao-responda@seudominio.com.br>`. Sem `MAIL_FROM`, a Resend só entrega no e-mail do dono da conta.
+- **Conferir:** Administração → Lançamento → "Enviar e-mail de teste" mostra o erro do provedor, se houver. Links dos e-mails usam `APP_URL` ou, na Netlify, o endereço principal do site.
+- "Esqueci minha senha" só envia para contas **ativas e reais** (contas demo e suspensas não recebem).
 
 ## 8. Caminho de escala
 

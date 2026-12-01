@@ -8,10 +8,10 @@ import { Button, Input, PageTitle, Panel } from "@/components/ui";
 import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { appMeta, categories, locations, providers, users } from "@/server/db/schema";
-import { emailTransportKind } from "@/server/email";
+import { emailTransportKind, mailFrom } from "@/server/email";
 import { legalComplete, legalInfo } from "@/lib/legal";
 import { getT } from "@/server/i18n";
-import { purgeDemoAction } from "../actions";
+import { purgeDemoAction, sendTestEmailAction } from "../actions";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -56,11 +56,12 @@ export default async function LaunchPage({ searchParams }: { searchParams: Promi
     q(async () => (await db.query.appMeta.findFirst({ where: eq(appMeta.key, "environment") }))?.value ?? null, null as string | null),
   ]);
   const mail = emailTransportKind();
-  const mailOk = (mail === "resend" || mail === "smtp") && Boolean(process.env.MAIL_FROM);
+  const resendTestSender = mail === "resend" && !process.env.MAIL_FROM;
+  const mailOk = (mail === "resend" || mail === "smtp") && !resendTestSender;
   const legal = legalInfo();
   const legalOk = legalComplete(legal);
   const env = process.env.APP_ENV ?? "";
-  const appUrl = process.env.APP_URL ?? "";
+  const appUrl = process.env.APP_URL || process.env.NETLIFY_SITE_URL || "";
   const aiOn = (process.env.AI_PROVIDER ?? "anthropic") === "anthropic" && Boolean(process.env.ANTHROPIC_API_KEY);
   const hasDemo = demoProv.n + demoUsers.n > 0;
   const iAmDemo = Boolean(meRow?.isDemo);
@@ -121,14 +122,16 @@ export default async function LaunchPage({ searchParams }: { searchParams: Promi
       fix: pending.n ? t("Aprove em Fornecedores → Aprovar.", "Approve under Vendors → Approve.") : undefined,
     },
     {
-      status: mailOk ? "ok" : "todo",
+      status: mailOk ? "ok" : resendTestSender ? "warn" : "todo",
       title: t("Envio de e-mails (código de confirmação e recuperação de senha)", "Email sending (confirmation code and password recovery)"),
-      detail: mailOk
-        ? t(`Envio por ${mail === "resend" ? "Resend" : "SMTP"}, remetente ${process.env.MAIL_FROM}.`, `Sending through ${mail === "resend" ? "Resend" : "SMTP"}, sender ${process.env.MAIL_FROM}.`)
+      detail: resendTestSender
+        ? t("Resend com o remetente de testes (onboarding@resend.dev): só entrega no e-mail do dono da conta Resend. Verifique um domínio e defina MAIL_FROM.", "Resend with the test sender (onboarding@resend.dev): only delivers to the Resend account owner. Verify a domain and set MAIL_FROM.")
+        : mailOk
+        ? t(`Envio por ${mail === "resend" ? "Resend" : "SMTP"}, remetente ${mailFrom()}. Use “Enviar e-mail de teste” abaixo para conferir.`, `Sending through ${mail === "resend" ? "Resend" : "SMTP"}, sender ${mailFrom()}. Use “Send test email” below to check.`)
         : mail
           ? t(`Envio em modo de teste (${mail}): os e-mails não chegam às pessoas.`, `Test sending mode (${mail}): emails don't reach people.`)
           : t("Sem envio configurado: a confirmação de e-mail fica desligada e “Esqueci minha senha” não funciona.", "No sending configured: email confirmation is off and “Forgot password” doesn't work."),
-      fix: mailOk ? undefined : t("Netlify → Environment variables: RESEND_API_KEY (secreta) ou SMTP_URL, e MAIL_FROM (ex.: Planfest <nao-responda@seudominio.com.br>). O domínio do remetente precisa estar verificado no provedor (SPF/DKIM).", "Netlify → Environment variables: RESEND_API_KEY (secret) or SMTP_URL, and MAIL_FROM (e.g. Planfest <no-reply@yourdomain.com>). The sender domain must be verified with the provider (SPF/DKIM)."),
+      fix: mailOk ? undefined : t("Netlify → Environment variables. Gmail: SMTP_HOST=smtp.gmail.com, SMTP_PORT=465, SMTP_USER=seu Gmail e SMTP_PASS=senha de app do Google (secreta). Ou domínio próprio: RESEND_API_KEY (secreta) e MAIL_FROM. Passo a passo em docs/ARQUITETURA_TECNICA.md §7.2.", "Netlify → Environment variables. Gmail: SMTP_HOST=smtp.gmail.com, SMTP_PORT=465, SMTP_USER=your Gmail and SMTP_PASS=Google app password (secret). Or your own domain: RESEND_API_KEY (secret) and MAIL_FROM. Steps in docs/ARQUITETURA_TECNICA.md §7.2."),
     },
     {
       status: dbMark === "production" ? "ok" : env === "production" ? "todo" : "warn",
@@ -181,6 +184,14 @@ export default async function LaunchPage({ searchParams }: { searchParams: Promi
           ))}
         </ul>
       </Panel>
+
+      {mail && (
+        <Panel className="mt-6">
+          <h2 className="text-xl font-bold">{t("Testar o envio de e-mail", "Test email sending")}</h2>
+          <p className="mt-1 text-sm text-ink-soft">{t(`Manda uma mensagem de teste para ${me.email}. Se falhar, a mensagem de erro do provedor aparece no topo da página.`, `Sends a test message to ${me.email}. If it fails, the provider's error shows at the top of the page.`)}</p>
+          <form action={sendTestEmailAction} className="mt-3"><Button variant="outline">{t("Enviar e-mail de teste", "Send test email")}</Button></form>
+        </Panel>
+      )}
 
       {hasDemo && (
         <Panel className="mt-6">

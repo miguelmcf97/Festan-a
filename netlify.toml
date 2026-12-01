@@ -4,7 +4,7 @@
 #   APP_ENV           = production  (bloqueia o seed demo, esconde a faixa de demonstração, libera o Google)
 #   APP_URL           = endereço divulgado, com https (ex.: https://festan-a.netlify.app)
 #   ANTHROPIC_API_KEY = chave da IA (sem ela, a IA roda em modo demonstração)                    [secreta]
-#   RESEND_API_KEY [secreta] ou SMTP_URL [secreta], e MAIL_FROM = remetente com domínio verificado (código de confirmação e senha)
+#   E-mail (código e senha): Gmail = SMTP_HOST=smtp.gmail.com, SMTP_PORT=465, SMTP_USER, SMTP_PASS [secreta]; ou RESEND_API_KEY [secreta] + MAIL_FROM
 #   LEGAL_NAME, LEGAL_DOCUMENT, LEGAL_ADDRESS, PRIVACY_EMAIL, DPO_NAME = identificação do controlador (LGPD)
 # Contextos "Deploy Previews" e "Branch deploys": DATABASE_URL de OUTRO banco (ex.: branch "preview" do Neon)
 #   e APP_ENV=staging. O build de produção marca o banco (app_meta) e o de prévia para se apontar para ele
