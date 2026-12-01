@@ -3,6 +3,7 @@ import { z } from "zod";
 import { chat } from "@/server/ai/agent";
 import { clientIp, getAnonKey, getCurrentUser } from "@/server/auth";
 import { LIMITS, rateLimit } from "@/server/security/rate-limit";
+import { sameOrigin } from "@/server/security/origin";
 import { getAiUsage } from "@/server/services/ai-usage";
 import { getT } from "@/server/i18n";
 
@@ -21,6 +22,7 @@ const body = z.object({
  * - Caso contrário → JSON único (compatibilidade e testes).
  */
 export async function POST(req: Request) {
+  if (!sameOrigin(req)) return Response.json({ error: "Origem não permitida." }, { status: 403 });
   const parsed = body.safeParse(await req.json().catch(() => null));
   const { lang, t } = await getT();
   if (!parsed.success) return NextResponse.json({ error: t("Mensagem inválida.", "Invalid message.") }, { status: 400 });
@@ -28,8 +30,8 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   const anonKey = user ? null : await getAnonKey(true);
   const ip = await clientIp();
-  const rl = rateLimit(`ai:${user?.id ?? anonKey ?? ip}`, LIMITS.aiChat.limit, LIMITS.aiChat.windowMs);
-  const ipRl = rateLimit(`ai-ip:${ip}`, LIMITS.aiChat.limit * 3, LIMITS.aiChat.windowMs);
+  const rl = await rateLimit(`ai:${user?.id ?? anonKey ?? ip}`, LIMITS.aiChat.limit, LIMITS.aiChat.windowMs);
+  const ipRl = await rateLimit(`ai-ip:${ip}`, LIMITS.aiChat.limit * 3, LIMITS.aiChat.windowMs);
   if (!rl.ok || !ipRl.ok) {
     return NextResponse.json(
       { error: t(`Você atingiu o limite de mensagens por hora. Tente novamente em ${Math.ceil(Math.max(rl.retryAfterSec, ipRl.retryAfterSec) / 60)} min.`, `You reached the hourly message limit. Try again in ${Math.ceil(Math.max(rl.retryAfterSec, ipRl.retryAfterSec) / 60)} min.`) },

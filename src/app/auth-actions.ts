@@ -7,14 +7,18 @@ import { audit, clientIp, createSession, getAnonKey, hashPassword, verifyPasswor
 import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
 import { LIMITS, rateLimit } from "@/server/security/rate-limit";
+import { safeInternalPath } from "@/lib/safe-path";
 
 export type FormState = { error?: string; fieldErrors?: Record<string, string>; ok?: boolean; message?: string } | undefined;
 
-/** Evita open redirect: só caminhos internos. */
+/** Evita redirecionamento aberto: só caminhos internos (ver src/lib/safe-path.ts). */
 function safeNext(next: FormDataEntryValue | null, fallback: string) {
-  const n = typeof next === "string" ? next : "";
-  return n.startsWith("/") && !n.startsWith("//") ? n : fallback;
+  return safeInternalPath(next) ?? fallback;
 }
+
+// Hash bcrypt (custo 12) que não corresponde a nenhuma senha: compara mesmo quando o e-mail não
+// existe, para o tempo de resposta não revelar quais e-mails têm conta.
+const DUMMY_HASH = "$2b$12$C6UzMDM.H6dfI/f/IKcEeO5x4dAgcTZTr.pAFVkSDSVhbJzA2dPx6";
 
 const loginSchema = z.object({ email: z.string().trim().toLowerCase().email("E-mail inválido"), password: z.string().min(1, "Informe a senha") });
 
@@ -22,12 +26,19 @@ export async function loginAction(_: FormState, fd: FormData): Promise<FormState
   const parsed = loginSchema.safeParse({ email: fd.get("email"), password: fd.get("password") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const ip = await clientIp();
-  const rl = rateLimit(`login:${ip}:${parsed.data.email}`, LIMITS.login.limit, LIMITS.login.windowMs);
-  if (!rl.ok) return { error: `Muitas tentativas. Tente de novo em ${Math.ceil(rl.retryAfterSec / 60)} minutos.` };
+  // três limites: IP + conta, a conta vinda de qualquer IP (força bruta distribuída) e o IP em qualquer conta
+  const checks = await Promise.all([
+    rateLimit(`login:${ip}:${parsed.data.email}`, LIMITS.login.limit, LIMITS.login.windowMs),
+    rateLimit(`login-acct:${parsed.data.email}`, LIMITS.loginAccount.limit, LIMITS.loginAccount.windowMs),
+    rateLimit(`login-ip:${ip}`, LIMITS.loginIp.limit, LIMITS.loginIp.windowMs),
+  ]);
+  const blocked = checks.find((c) => !c.ok);
+  if (blocked) return { error: `Muitas tentativas. Tente de novo em ${Math.ceil(blocked.retryAfterSec / 60)} minutos.` };
 
   const user = await db.query.users.findFirst({ where: eq(users.email, parsed.data.email) });
-  // mesma mensagem para e-mail inexistente e senha errada (não revela contas)
-  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) return { error: "E-mail ou senha incorretos." };
+  // mesma mensagem e mesmo tempo para e-mail inexistente e senha errada (não revela contas)
+  const okPw = await verifyPassword(parsed.data.password, user?.passwordHash ?? DUMMY_HASH);
+  if (!user || !okPw) return { error: "E-mail ou senha incorretos." };
   if (user.status !== "ACTIVE") return { error: "Esta conta está suspensa. Fale com o suporte." };
 
   await createSession(user.id);
@@ -53,7 +64,7 @@ export async function signupAction(_: FormState, fd: FormData): Promise<FormStat
     for (const i of parsed.error.issues) fieldErrors[String(i.path[0])] ??= i.message;
     return { fieldErrors };
   }
-  const rl = rateLimit(`signup:${await clientIp()}`, LIMITS.signup.limit, LIMITS.signup.windowMs);
+  const rl = await rateLimit(`signup:${await clientIp()}`, LIMITS.signup.limit, LIMITS.signup.windowMs);
   if (!rl.ok) return { error: "Muitos cadastros a partir desta conexão. Tente mais tarde." };
   const exists = await db.query.users.findFirst({ where: eq(users.email, parsed.data.email), columns: { id: true } });
   if (exists) return { fieldErrors: { email: "Já existe uma conta com este e-mail. Entre com sua senha." } };

@@ -10,7 +10,7 @@ Marketplace de serviços para festas e eventos com consultora de planejamento po
 4. **Nada financeiro fictício apresentado como real.** O MVP não processa pagamentos; não grave em `transactions` até a integração real (Fase 4).
 5. **Dados de demonstração sempre identificados** (`is_demo = true` + selo "Demonstração"). O seed é bloqueado em produção.
 6. **Segurança antes de velocidade:** toda página/ação privada chama `requireUser(roles)` e filtra pelo dono; entradas validadas com zod; nada de dados pessoais em URL; CPF/CNPJ nunca público.
-7. **Produção é sagrada:** nenhuma operação destrutiva, migração manual ou deploy em produção sem autorização explícita do fundador. Use homologação primeiro (`scripts/deploy.sh staging`).
+7. **Produção é sagrada:** nenhuma operação destrutiva, migração manual ou deploy em produção sem autorização explícita do fundador. Produção = Netlify (branch `main`); valide antes no deploy preview do PR.
 8. **Decisões estratégicas** (modelo de cobrança, mudança de stack, nova praça) → apresentar alternativas e pedir aprovação.
 
 ## Stack e comandos
@@ -47,6 +47,8 @@ Mudou o schema? `npm run db:generate` (gera SQL em `drizzle/`), revise o SQL, ro
 - Valores em reais no texto da IA passam por `stripUnbackedAmounts` (só valores do servidor ou da pessoa). Verba por serviço nunca abaixo do mínimo estimado (`allocateBudget`).
 - Saldo de mensagens da IA é por origem da conversa (`origin_anon_key`): conversa de visitante mantém o saldo de visitante após o login.
 - Sem campos de WhatsApp/Instagram: a conversa cliente ↔ fornecedor fica nas mensagens da solicitação.
+- Segurança: redirecionamentos só com `safeInternalPath`; limites com `rateLimit` (banco, assíncrono); IP do cliente só por `clientIp()`; POST em rotas de API confere `sameOrigin`. Rode `tests/security_test.py` ao mexer em autenticação, uploads ou rotas.
+- Dados demo: nunca em produção; removidos em Administração → Lançamento (`purgeDemoData`).
 - Alterou comportamento da IA? Crie nova `PROMPT_VERSION` e rode a avaliação de `docs/PLANO_DE_TESTES.md` §3.
 - Novas regras de negócio: atualize `docs/REGRAS_DE_NEGOCIO.md` no mesmo commit.
 

@@ -737,3 +737,13 @@ export const complaintsRelations = relations(complaints, ({ one }) => ({
   reporter: one(users, { fields: [complaints.reporterId], references: [users.id] }),
   provider: one(providers, { fields: [complaints.providerId], references: [providers.id] }),
 }));
+
+/**
+ * Limites de tentativas (login, cadastro, IA, uploads) guardados no banco: valem para todas as
+ * instâncias (na Netlify cada função tem memória própria, então um limite em memória era fraco).
+ */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});

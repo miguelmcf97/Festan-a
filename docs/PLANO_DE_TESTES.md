@@ -108,3 +108,17 @@ Cada nova versão de prompt (`PROMPT_VERSION`) roda o conjunto inteiro antes de 
 - Unitários: `tests/budget-allocation.test.ts` (verba ≥ mínimo, reserva, fora do orçamento), `tests/locations.test.ts` (bairro com erro de digitação), `tests/qa-2026-11-28.test.ts` (valores inventados e autocorreção da IA removidos).
 - E2E com IA lenta simulada: `PORT=4012 node tests/mock-anthropic-lento.mjs` + servidor com `AI_PROVIDER=anthropic ANTHROPIC_API_KEY=teste ANTHROPIC_BASE_URL=http://localhost:4012`, depois `python3 tests/e2e_qa2_2026_11_30.py`: contador no envio, indicador de carregamento, plano antes do texto final, valor inventado removido, verba ≥ mínimo, seleção e saldo mantidos no login, admin em /seja-fornecedor, visitantes na métrica, "Verificar" bloqueado, sem WhatsApp, bairro com erro de digitação, pagamento para o fornecedor.
 - Prompt `planner-v1.4.0`: rodar a avaliação da §3 com a chave real antes de promover para produção.
+
+## Segurança — revisão de 01/12/2026
+
+`python3 tests/security_test.py` (servidor com `npm run build && npm start`, seed recém-rodado e `APP_ENV=staging`) — 41 verificações:
+- cabeçalhos (CSP, HSTS, X-Frame-Options, nosniff, Referrer-Policy) e cookie de sessão HttpOnly/Secure/SameSite=Lax;
+- rotas privadas sem login, papel errado e acesso a registros de outra pessoa (IDOR) → 404/redirecionamento;
+- uploads maliciosos (HTML disfarçado de JPG, SVG com script, arquivo grande, papel errado) e documento nunca público;
+- XSS armazenado, injeção de SQL (busca pública e do admin), redirecionamento aberto no login (`//`, `/\`, tabulação, URL absoluta);
+- força bruta no login trocando o `X-Forwarded-For` a cada tentativa; credenciais demo fora da tela de login;
+- CPF/CNPJ fora das páginas públicas; `/api/cron` sem segredo e `/api/health` sem detalhes de infraestrutura.
+
+Também: `npm audit --omit=dev` (0 vulnerabilidades nas dependências do site; as 4 restantes são do `drizzle-kit`, ferramenta de desenvolvimento), busca de segredos no histórico do git (nenhum) e auditoria automática das Server Actions (todas as privadas exigem login e filtram pelo dono).
+
+Roteiro de lançamento: `python3 tests/e2e_lancamento.py` (conta real vira admin, remoção dos dados demo, site limpo).

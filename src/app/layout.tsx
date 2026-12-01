@@ -10,6 +10,7 @@ import { db } from "@/server/db";
 import { notifications } from "@/server/db/schema";
 import { after } from "next/server";
 import { processBookingReminders } from "@/server/services/quotes";
+import { hasDemoData } from "@/server/services/demo-data";
 import { MobileMenu } from "@/components/mobile-menu";
 import { LangProvider } from "@/components/i18n-client";
 import { LangSwitch } from "@/components/lang-switch";
@@ -35,7 +36,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const unread = user
     ? (await db.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, user.id), isNull(notifications.readAt))))[0].n
     : 0;
-  const isDemoEnv = process.env.APP_ENV !== "production";
+  // Faixa "Ambiente de demonstração": só enquanto existirem dados demo (e nunca em produção).
+  // Depois de Administração → Lançamento → "Remover dados de demonstração", ela some sozinha.
+  const isDemoEnv = process.env.APP_ENV !== "production" && (await hasDemoData().catch(() => false));
   const dashboard = user ? dashboardFor(user.role) : "/painel";
 
   const nav = [

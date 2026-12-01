@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { eventTypeLabel, formatBRL, formatDate } from "@/lib/format";
 import { getT } from "@/server/i18n";
-import { audit, getCurrentUser } from "@/server/auth";
+import { audit, getAnonKey, getCurrentUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { events, locations } from "@/server/db/schema";
 import { BusinessRuleError, createQuoteRequests } from "@/server/services/quotes";
@@ -24,7 +24,7 @@ export async function requestQuotesAction(input: z.infer<typeof schema>): Promis
   if (user.role !== "CONSUMER") return { ok: false, error: t("Somente contas de cliente podem pedir orçamentos.", "Only customer accounts can request quotes.") };
   const parsed = schema.safeParse(input);
   if (!parsed.success) return { ok: false, error: t(parsed.error.issues[0]?.message ?? "Dados inválidos", "Describe briefly what you need (at least 10 characters).") };
-  const rl = rateLimit(`quote:${user.id}`, LIMITS.quoteRequest.limit, LIMITS.quoteRequest.windowMs);
+  const rl = await rateLimit(`quote:${user.id}`, LIMITS.quoteRequest.limit, LIMITS.quoteRequest.windowMs);
   if (!rl.ok) return { ok: false, error: t("Limite diário de solicitações atingido. Tente amanhã.", "Daily request limit reached. Try again tomorrow.") };
 
   const cats = await db.query.categories.findMany();
@@ -52,7 +52,9 @@ export async function eventBriefAction(eventId: string): Promise<string> {
   const user = await getCurrentUser();
   const { lang, t } = await getT();
   const ev = await db.query.events.findFirst({ where: eq(events.id, eventId) });
-  if (!ev || (ev.ownerId && ev.ownerId !== user?.id)) return "";
+  // evento de visitante: só a mesma chave anônima; evento de conta: só o dono
+  const anon = user ? null : await getAnonKey(false);
+  if (!ev || (ev.ownerId ? ev.ownerId !== user?.id : !anon || ev.anonymousKey !== anon)) return "";
   const loc = ev.locationId ? await db.query.locations.findFirst({ where: eq(locations.id, ev.locationId) }) : null;
   const prefs = Object.entries(ev.preferences ?? {})
     .filter(([k]) => !k.startsWith("servicos_"))

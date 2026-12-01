@@ -140,3 +140,11 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 - Se o orçamento cobre todos os mínimos: cada serviço recebe o mínimo e a sobra é repartida pela folga (máx − mín) ponderada pela prioridade, sem passar do máximo; o excedente volta para a reserva.
 - Se não cobre: os mínimos são garantidos por prioridade (essenciais primeiro) e os serviços que não cabem aparecem como **"fora do orçamento"**, com alerta listando o mínimo de cada um.
 - A IA só cita valores em reais que vieram das ferramentas (orçamento, estimativas, verbas, preços de fornecedores) ou do que a pessoa escreveu; frases com outros valores, ou em que a IA "corrige" números anteriores, são removidas pelo servidor (`stripUnbackedAmounts`).
+
+## Lançamento e dados de demonstração (desde 01/12/2026)
+
+- Contas e fornecedores de demonstração (`is_demo`) são removidos por um **administrador real** em Administração → Lançamento ("Remover dados de demonstração", confirmação digitando REMOVER). A remoção é uma transação única, registrada na auditoria, e mantém os dados de pessoas reais.
+- Administradores: um admin pode dar ou tirar o papel de administrador de contas reais e ativas de cliente (Usuários e reclamações). Contas demo e de fornecedor não podem virar administradoras.
+- A faixa "Ambiente de demonstração" só aparece enquanto houver dados demo e nunca com `APP_ENV=production`. As contas demo só aparecem na tela de login com `APP_ENV=development`.
+- Em produção, o seed só roda com `--if-empty` e, num banco vazio, cria apenas categorias e bairros de referência.
+- Limites de tentativas (login, cadastro, IA, uploads, pedidos) ficam no banco (`rate_limits`). Login: 8 por IP+e-mail, 15 por conta (de qualquer IP) e 40 por IP, a cada 15 min.

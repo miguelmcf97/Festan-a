@@ -9,6 +9,7 @@ const NAV: [string, string, string][] = [
   ["/admin/avaliacoes", "Avaliações", "Reviews"],
   ["/admin/categorias", "Categorias", "Categories"],
   ["/admin/usuarios", "Usuários e reclamações", "Users and complaints"],
+  ["/admin/lancamento", "Lançamento", "Launch"],
 ];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

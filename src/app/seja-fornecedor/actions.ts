@@ -65,7 +65,7 @@ export async function providerSignupAction(_: ProviderSignupState, fd: FormData)
   if (Object.keys(fieldErrors).length || !parsed.success || !category || !loc?.ok) return { fieldErrors };
   const d = parsed.data;
 
-  const rl = rateLimit(`provsignup:${await clientIp()}`, LIMITS.signup.limit, LIMITS.signup.windowMs);
+  const rl = await rateLimit(`provsignup:${await clientIp()}`, LIMITS.signup.limit, LIMITS.signup.windowMs);
   if (!rl.ok) return { error: t("Muitos cadastros a partir desta conexão. Tente mais tarde.", "Too many sign-ups from this connection. Try again later.") };
 
   let ownerId: string;

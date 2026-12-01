@@ -11,7 +11,9 @@ import postgres from "postgres";
 import { normalizeDbUrl } from "../src/lib/db-url";
 import * as s from "../src/server/db/schema";
 
-if (process.env.APP_ENV === "production") {
+const PRODUCTION = process.env.APP_ENV === "production";
+// Em produção só existe o modo --if-empty (usado no build da Netlify), e ele nunca cria dados demo.
+if (PRODUCTION && !process.argv.includes("--if-empty")) {
   console.error("Seed de demonstração bloqueado em produção.");
   process.exit(1);
 }
@@ -154,29 +156,14 @@ const DESCRIPTIONS: Record<string, string> = {
   "pipoca-e-algodao-doce": "Carrinhos com operador, insumos inclusos e decoração temática.",
 };
 
-async function main() {
-  // --if-empty: usado no deploy de teste (Netlify) para não apagar dados criados durante os testes
-  if (process.argv.includes("--if-empty")) {
-    const [{ n }] = await client`select count(*)::int as n from categories`;
-    if (n > 0) {
-      console.log("✓ banco já tem dados — seed ignorado (--if-empty)");
-      await client.end();
-      return;
-    }
-  }
-  console.log("→ limpando tabelas (demo)…");
-  await client.unsafe(`TRUNCATE ${[
-    "audit_logs", "notifications", "transactions", "complaints", "reviews", "bookings", "proposals", "quote_messages",
-    "quote_requests", "ai_messages", "ai_conversations", "plan_items", "event_plans", "events", "availability",
-    "portfolio_items", "services", "provider_service_areas", "provider_categories", "providers", "categories",
-    "locations", "sessions", "users", "platform_settings",
-  ].join(", ")} CASCADE`);
-
-  const locs = await db
+/** Dados de referência (não são demonstração): bairros/municípios da praça e categorias. */
+async function insertReference() {
+  // alguns bairros já vêm da migração 0002: insere só os que faltam
+  await db
     .insert(s.locations)
     .values(LOCATIONS.map(([name, city, lat, lng, zone]) => ({ name, city, lat, lng, zone, slug: slug(`${name}-${city}`) })))
-    .returning();
-
+    .onConflictDoNothing({ target: s.locations.slug });
+  const locs = await db.select().from(s.locations);
   const cats = await db
     .insert(s.categories)
     .values(
@@ -187,6 +174,34 @@ async function main() {
       })),
     )
     .returning();
+  return { locs, cats };
+}
+
+async function main() {
+  // --if-empty: usado no build da Netlify para não apagar dados existentes
+  if (process.argv.includes("--if-empty")) {
+    const [{ n }] = await client`select count(*)::int as n from categories`;
+    if (n > 0) {
+      console.log("✓ banco já tem dados — seed ignorado (--if-empty)");
+      await client.end();
+      return;
+    }
+    if (PRODUCTION) {
+      await insertReference();
+      console.log("✓ produção: banco vazio — criados só os dados de referência (categorias e bairros), sem dados demo");
+      await client.end();
+      return;
+    }
+  }
+  console.log("→ limpando tabelas (demo)…");
+  await client.unsafe(`TRUNCATE ${[
+    "audit_logs", "notifications", "transactions", "complaints", "reviews", "bookings", "proposals", "quote_messages",
+    "quote_requests", "ai_messages", "ai_conversations", "plan_items", "event_plans", "events", "availability",
+    "portfolio_items", "services", "provider_service_areas", "provider_categories", "providers", "categories",
+    "locations", "sessions", "users", "platform_settings", "provider_media", "rate_limits",
+  ].join(", ")} CASCADE`);
+
+  const { locs, cats } = await insertReference();
   const catBySlug = new Map(cats.map((c) => [c.slug, c]));
 
   const pw = await bcrypt.hash("planfest123", 12);

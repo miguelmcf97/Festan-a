@@ -32,7 +32,7 @@ export async function directQuoteAction(_: FormState, fd: FormData): Promise<For
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const d = parsed.data;
-  const rl = rateLimit(`quote:${user.id}`, LIMITS.quoteRequest.limit, LIMITS.quoteRequest.windowMs);
+  const rl = await rateLimit(`quote:${user.id}`, LIMITS.quoteRequest.limit, LIMITS.quoteRequest.windowMs);
   if (!rl.ok) return { error: "Limite diário de solicitações atingido." };
 
   const prov = await db.query.providers.findFirst({ where: and(eq(providers.id, d.providerId), publicProviderWhere()) });

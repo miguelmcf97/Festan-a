@@ -14,7 +14,8 @@ export default async function Entrar({ searchParams }: { searchParams: Promise<{
   // Já está conectado: vai direto para onde queria ir ou para o painel do seu papel
   const user = await getCurrentUser();
   if (user) redirect(safeNext(next) ?? dashboardFor(user.role));
-  const isDemo = process.env.APP_ENV !== "production";
+  // Contas de demonstração só na máquina do desenvolvedor: o repositório é público e a senha também.
+  const isDemo = process.env.APP_ENV === "development";
   const { t } = await getT();
   return (
     <div className="mx-auto max-w-md px-4 pt-12">

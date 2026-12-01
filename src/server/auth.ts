@@ -6,6 +6,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "./db";
 import { auditLogs, sessions, users } from "./db/schema";
+import { safeInternalPath } from "@/lib/safe-path";
 
 export const SESSION_COOKIE = "pf_session";
 export const ANON_COOKIE = "pf_anon";
@@ -23,9 +24,15 @@ export async function verifyPassword(pw: string, hash: string) {
   return bcrypt.compare(pw, hash);
 }
 
+/**
+ * IP do cliente para limites e auditoria. Nunca usa o PRIMEIRO valor do X-Forwarded-For: ele é
+ * enviado pelo próprio cliente e pode ser falsificado. Ordem: cabeçalho da Netlify (definido pela
+ * borda), X-Real-IP (proxy da VPS) e, por último, o ÚLTIMO valor do X-Forwarded-For (o que o proxy anexou).
+ */
 export async function clientIp(): Promise<string> {
   const h = await headers();
-  return (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "local").trim();
+  const xff = h.get("x-forwarded-for")?.split(",").map((s) => s.trim()).filter(Boolean);
+  return (h.get("x-nf-client-connection-ip") ?? h.get("x-real-ip") ?? xff?.[xff.length - 1] ?? "local").trim().slice(0, 64);
 }
 
 export async function createSession(userId: string) {
@@ -78,7 +85,7 @@ export function dashboardFor(role: Role): string {
 
 /** `next` interno e seguro (evita redirecionar para outro site). */
 export function safeNext(next: string | null | undefined): string | null {
-  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : null;
+  return safeInternalPath(next);
 }
 
 const DASHBOARD_ROOTS = /^\/(painel|fornecedor|admin)\/?$/;

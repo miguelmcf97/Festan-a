@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { and, count, desc, eq, ilike, or, type SQL } from "drizzle-orm";
 import { Pager, pageParam } from "@/components/pager";
+import { requireUser } from "@/server/auth";
 import { Flash } from "@/components/status";
 import { Badge, Button, Input, PageTitle, Select } from "@/components/ui";
 import { formatDate } from "@/lib/format";
 import { db } from "@/server/db";
 import { complaints, users } from "@/server/db/schema";
-import { complaintAction, userStatusAction } from "../actions";
+import { complaintAction, userRoleAction, userStatusAction } from "../actions";
 import { getT } from "@/server/i18n";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -18,6 +19,7 @@ const PAGE = 30;
 type SP = { ok?: string; erro?: string; q?: string; tipo?: string; status?: string; pagina?: string };
 
 export default async function AdminUsers({ searchParams }: { searchParams: Promise<SP> }) {
+  const me = await requireUser(["ADMIN"]);
   const sp = await searchParams;
   const page = pageParam(sp.pagina);
   const q = (sp.q ?? "").trim().slice(0, 80);
@@ -98,12 +100,27 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
                 <td>{formatDate(u.createdAt, lang)}</td>
                 <td><Badge tone={u.status === "ACTIVE" ? "green" : "red"}>{u.status === "ACTIVE" ? t("Ativo", "Active") : u.status === "SUSPENDED" ? t("Suspenso", "Suspended") : t("Anonimizado", "Anonymized")}</Badge></td>
                 <td className="text-right">
-                  {u.role !== "ADMIN" && u.status !== "ANONYMIZED" && (
-                    <form action={userStatusAction}>
-                      <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="status" value={u.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"} />
-                      <Button size="sm" variant="ghost">{u.status === "ACTIVE" ? t("Suspender", "Suspend") : t("Reativar", "Reactivate")}</Button>
-                    </form>
-                  )}
+                  <div className="flex justify-end gap-1">
+                    {/* contas reais de cliente podem virar administradoras (ex.: a sua, antes de remover os dados demo) */}
+                    {u.role === "CONSUMER" && u.status === "ACTIVE" && !u.isDemo && (
+                      <form action={userRoleAction}>
+                        <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="role" value="ADMIN" />
+                        <Button size="sm" variant="outline" aria-label={`${t("Tornar administrador", "Make administrator")}: ${u.email}`}>{t("Tornar administrador", "Make administrator")}</Button>
+                      </form>
+                    )}
+                    {u.role === "ADMIN" && !u.isDemo && u.id !== me.id && (
+                      <form action={userRoleAction}>
+                        <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="role" value="CONSUMER" />
+                        <Button size="sm" variant="ghost">{t("Tirar acesso de admin", "Remove admin access")}</Button>
+                      </form>
+                    )}
+                    {u.role !== "ADMIN" && u.status !== "ANONYMIZED" && (
+                      <form action={userStatusAction}>
+                        <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="status" value={u.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"} />
+                        <Button size="sm" variant="ghost">{u.status === "ACTIVE" ? t("Suspender", "Suspend") : t("Reativar", "Reactivate")}</Button>
+                      </form>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

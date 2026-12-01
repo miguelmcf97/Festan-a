@@ -11,11 +11,15 @@ import { AI_LIMIT_KEY } from "@/server/services/ai-usage";
 import { getT } from "@/server/i18n";
 import { invalidateCatalogCache } from "@/server/services/catalog-cache";
 import { notify, refreshProviderMetrics } from "@/server/services/quotes";
+import { purgeDemoData } from "@/server/services/demo-data";
 
 const s = z.string().min(1);
 function done(path: string, msg: string): never {
   revalidatePath(path.split("?")[0]);
   redirect(`${path}${path.includes("?") ? "&" : "?"}ok=${encodeURIComponent(msg)}`);
+}
+function fail(path: string, msg: string): never {
+  redirect(`${path}${path.includes("?") ? "&" : "?"}erro=${encodeURIComponent(msg)}`);
 }
 
 export async function providerDecisionAction(fd: FormData) {
@@ -150,4 +154,36 @@ export async function complaintAction(fd: FormData) {
   if (c && status !== "IN_REVIEW") await notify(c.reporterId, "COMPLAINT_UPDATE", "Sua reclamação foi analisada", resolution || "Status atualizado.", "/painel");
   await audit(admin.id, `complaint.${status.toLowerCase()}`, "complaint", id);
   done("/admin/usuarios", "Reclamação atualizada.");
+}
+
+/** Dá ou tira o papel de administrador de uma conta real (nunca a própria, nunca contas demo). */
+export async function userRoleAction(fd: FormData) {
+  const admin = await requireUser(["ADMIN"]);
+  const id = s.parse(fd.get("userId"));
+  if (id === admin.id) fail("/admin/usuarios", "Você não pode alterar a própria conta.");
+  const role = z.enum(["ADMIN", "CONSUMER"]).parse(fd.get("role"));
+  const target = await db.query.users.findFirst({ where: eq(users.id, id) });
+  if (!target || target.isDemo || target.status !== "ACTIVE") fail("/admin/usuarios", "Só contas reais e ativas podem virar administradoras.");
+  if (role === "ADMIN" && target.role === "PROVIDER") fail("/admin/usuarios", "Contas de fornecedor não podem ser administradoras. Use uma conta de cliente.");
+  if (role === "CONSUMER" && target.role !== "ADMIN") fail("/admin/usuarios", "Esta conta não é administradora.");
+  await db.update(users).set({ role }).where(eq(users.id, id));
+  await db.delete(sessions).where(eq(sessions.userId, id)); // novo papel vale a partir do próximo login
+  await audit(admin.id, role === "ADMIN" ? "user.grant_admin" : "user.revoke_admin", "user", id);
+  done("/admin/usuarios", role === "ADMIN" ? "Conta promovida a administradora. Ela precisa entrar de novo." : "Acesso de administrador removido.");
+}
+
+/**
+ * Remove todos os dados de demonstração. Só um administrador REAL (não demo) pode executar, e precisa
+ * digitar REMOVER. Irreversível: as contas demo (inclusive admin@planfest.demo) deixam de existir.
+ */
+export async function purgeDemoAction(fd: FormData) {
+  const admin = await requireUser(["ADMIN"]);
+  const me = await db.query.users.findFirst({ where: eq(users.id, admin.id), columns: { isDemo: true } });
+  if (me?.isDemo) fail("/admin/lancamento", "Entre com uma conta de administrador real para remover os dados de demonstração.");
+  if (String(fd.get("confirm") ?? "").trim().toUpperCase() !== "REMOVER") fail("/admin/lancamento", "Digite REMOVER para confirmar.");
+  const result = await purgeDemoData();
+  await audit(admin.id, "demo.purge", "platform", "demo", result);
+  invalidateCatalogCache();
+  revalidatePath("/", "layout");
+  done("/admin/lancamento", `Dados de demonstração removidos: ${result.fornecedores ?? 0} fornecedores e ${result.usuarios ?? 0} contas.`);
 }
