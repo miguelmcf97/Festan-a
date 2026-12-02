@@ -4,7 +4,7 @@ import { desc, eq } from "drizzle-orm";
 import { CalendarDays, MapPin, Users } from "lucide-react";
 import { Flash, QuoteStatus } from "@/components/status";
 import { EmptyState, LinkButton, PageTitle } from "@/components/ui";
-import { eventTypeLabel, formatBRL, formatDate } from "@/lib/format";
+import { eventDateLabel, eventTypeLabel, formatBRL, locationLabel } from "@/lib/format";
 import { categoryName } from "@/lib/i18n";
 import { getT } from "@/server/i18n";
 import { requireUser } from "@/server/auth";
@@ -50,8 +50,8 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                     <p className="text-sm text-ink-soft">{eventTypeLabel(e.type, lang)}</p>
                     <h2 className="text-2xl font-bold">{e.title}</h2>
                     <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-soft">
-                      <span className="inline-flex items-center gap-1"><CalendarDays className="size-4" aria-hidden />{formatDate(e.date, lang)}</span>
-                      {e.location && <span className="inline-flex items-center gap-1"><MapPin className="size-4" aria-hidden />{e.location.name}</span>}
+                      <span className="inline-flex items-center gap-1"><CalendarDays className="size-4" aria-hidden />{eventDateLabel(e, lang)}</span>
+                      {e.location && <span className="inline-flex items-center gap-1"><MapPin className="size-4" aria-hidden />{locationLabel(e.location)}</span>}
                       {e.guests && <span className="inline-flex items-center gap-1"><Users className="size-4" aria-hidden />{e.guests} {t("convidados", "guests")}</span>}
                       {e.budgetTotal && <span>{t("Orçamento", "Budget")} {formatBRL(e.budgetTotal)}</span>}
                     </p>

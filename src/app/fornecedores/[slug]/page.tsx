@@ -3,26 +3,28 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { Clock, MapPin, MessageCircle, Users } from "lucide-react";
 import { DemoBadge, LinkButton, Panel, ProviderCover, Stars, VerifiedBadge } from "@/components/ui";
-import { formatDate, formatRange } from "@/lib/format";
+import { formatDate, formatRange, locationLabel } from "@/lib/format";
 import { categoryName } from "@/lib/i18n";
 import { getT } from "@/server/i18n";
 import { getCurrentUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { events, providers, reviews } from "@/server/db/schema";
 import { listLocations } from "@/server/services/search";
+import { publicProviderWhere } from "@/server/services/providers";
 import { QuoteForm } from "./quote-form";
 
 export const dynamic = "force-dynamic";
 
 async function load(slug: string) {
   return db.query.providers.findFirst({
-    where: and(eq(providers.slug, slug), eq(providers.status, "APPROVED")),
+    where: and(eq(providers.slug, slug), publicProviderWhere()),
     with: {
       location: true,
       categories: { with: { category: true } },
       serviceAreas: { with: { location: true } },
       services: { where: (s, { eq }) => eq(s.active, true), with: { category: true } },
       portfolio: true,
+      media: { columns: { id: true, caption: true }, where: (m, { eq }) => eq(m.kind, "PHOTO"), orderBy: (m, { asc }) => [asc(m.sortOrder)] },
     },
   });
 }
@@ -50,7 +52,22 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-6">
-      <ProviderCover tone={p.coverTone} icon={icon} className="h-44 rounded-3xl sm:h-56" label={t(`Capa ilustrativa de ${p.tradeName}`, `Illustrative cover for ${p.tradeName}`)} />
+      {p.media.length > 0 ? (
+        <div className={`grid gap-2 overflow-hidden rounded-3xl ${p.media.length > 1 ? "sm:grid-cols-[2fr_1fr]" : ""}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`/api/midia/${p.media[0].id}`} alt={p.media[0].caption ?? t(`Foto de ${p.tradeName}`, `Photo of ${p.tradeName}`)} className="h-56 w-full object-cover sm:h-72" />
+          {p.media.length > 1 && (
+            <div className="hidden grid-rows-2 gap-2 sm:grid">
+              {p.media.slice(1, 3).map((m, i) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img key={m.id} src={`/api/midia/${m.id}`} alt={m.caption ?? t(`Foto ${i + 2} de ${p.tradeName}`, `Photo ${i + 2} of ${p.tradeName}`)} className="h-full max-h-[8.75rem] w-full object-cover" />
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <ProviderCover tone={p.coverTone} icon={icon} className="h-44 rounded-3xl sm:h-56" label={t(`Capa ilustrativa de ${p.tradeName}`, `Illustrative cover for ${p.tradeName}`)} />
+      )}
       <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -69,8 +86,24 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
 
           <h2 className="mt-8 text-2xl font-bold">{t("Sobre", "About")}</h2>
           <p className="mt-2 max-w-prose whitespace-pre-line">{p.description}</p>
-          <p className="mt-3 text-sm text-ink-soft">{t("Categoria", "Category")}: {p.categories.map((c) => categoryName(c.category, lang)).join(", ")}</p>
+          <p className="mt-3 text-sm text-ink-soft">{p.categories.length > 1 ? t("Categorias", "Categories") : t("Categoria", "Category")}: {p.categories.map((c) => categoryName(c.category, lang)).join(", ")}</p>
           {p.serviceAreas.length > 0 && <p className="mt-1 text-sm text-ink-soft">{t("Também atende", "Also serves")}: {p.serviceAreas.map((a) => a.location.name).join(", ")}</p>}
+
+          {p.media.length > 1 && (
+            <>
+              <h2 className="mt-8 text-2xl font-bold">{t("Galeria", "Gallery")}</h2>
+              <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {p.media.map((m, i) => (
+                  <li key={m.id}>
+                    <a href={`/api/midia/${m.id}`} target="_blank" rel="noopener" className="block overflow-hidden rounded-xl">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={`/api/midia/${m.id}`} alt={m.caption ?? t(`Foto ${i + 1} de ${p.tradeName}`, `Photo ${i + 1} of ${p.tradeName}`)} loading="lazy" className="aspect-[4/3] w-full object-cover transition-transform hover:scale-105" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
 
           <h2 className="mt-8 text-2xl font-bold">{t("Serviços e preços", "Services and prices")}</h2>
           {p.services.length === 0 ? (
@@ -98,7 +131,7 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
             <ul className="mt-3 space-y-3">
               {revs.map((r) => (
                 <li key={r.id} className="rounded-2xl bg-surface p-4">
-                  <p className="flex items-center gap-2 text-sm"><strong>{"★".repeat(r.rating)}<span className="text-ink-soft/40">{"★".repeat(5 - r.rating)}</span></strong><span className="text-ink-soft">{r.author.name.split(" ")[0]} · {formatDate(r.createdAt, lang)}</span></p>
+                  <p className="flex items-center gap-2 text-sm"><strong role="img" aria-label={t(`Nota ${r.rating} de 5`, `Rated ${r.rating} out of 5`)}><span aria-hidden>{"★".repeat(r.rating)}</span><span aria-hidden className="text-ink-soft/40">{"★".repeat(5 - r.rating)}</span></strong><span className="text-ink-soft">{r.author.name.split(" ")[0]} · {formatDate(r.createdAt, lang)}</span></p>
                   <p className="mt-1">{r.comment}</p>
                   {r.providerReply && <p className="mt-2 border-l-2 border-line pl-3 text-sm text-ink-soft"><MessageCircle className="mr-1 inline size-3.5" />{r.providerReply}</p>}
                 </li>
@@ -123,8 +156,8 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
                 <QuoteForm
                   providerId={p.id}
                   categories={p.categories.map((c) => ({ id: c.category.id, name: categoryName(c.category, lang) }))}
-                  events={myEvents.map((e) => ({ id: e.id, title: `${e.title}${e.date ? ` — ${formatDate(e.date, lang)}` : ""}` }))}
-                  locations={locs.map((l) => ({ id: l.id, label: l.city === "Rio de Janeiro" ? l.name : `${l.name} (${l.city})`, city: l.city }))}
+                  events={myEvents.map((e) => ({ id: e.id, date: e.date, title: `${e.title}${e.date ? ` — ${formatDate(e.date, lang)}` : ""}` }))}
+                  locations={locs.map((l) => ({ id: l.id, label: locationLabel(l)!, city: l.city }))}
                 />
               )}
             </div>

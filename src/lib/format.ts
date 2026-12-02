@@ -148,3 +148,20 @@ export function priorityLabel(k: string, lang: Lang = "pt") {
 export function eventTypeOptions(lang: Lang = "pt") {
   return Object.keys(EVENT_TYPE_LABEL).map((k) => ({ value: k, label: eventTypeLabel(k, lang) }));
 }
+
+/** Data do evento para exibição: dia exato, ou mês aproximado ("março de 2027 — dia a definir"), ou "Data a definir". */
+export function eventDateLabel(ev: { date: string | null; preferences?: Record<string, unknown> | null }, lang: Lang = "pt"): string {
+  if (ev.date) return formatDate(ev.date, lang);
+  const month = ev.preferences?.mes_aproximado;
+  if (typeof month === "string" && /^\d{4}-\d{2}$/.test(month)) {
+    const label = new Date(`${month}-15T12:00:00`).toLocaleDateString(LOCALE[lang], { month: "long", year: "numeric", timeZone: "America/Sao_Paulo" });
+    return lang === "en" ? `${label} — day to be defined` : `${label} — dia a definir`;
+  }
+  return formatDate(null, lang);
+}
+
+/** Bairro e cidade, sem repetir a cidade quando é o próprio nome ("Centro — Niterói", "Tijuca — Rio de Janeiro"). */
+export function locationLabel(l: { name: string; city: string } | null | undefined): string | null {
+  if (!l) return null;
+  return l.name === l.city ? l.name : `${l.name} — ${l.city}`;
+}

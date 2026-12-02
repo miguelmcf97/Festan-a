@@ -1,9 +1,10 @@
 import "server-only";
-import { eq } from "drizzle-orm";
-import { formatBRL } from "@/lib/format";
+import { and, eq } from "drizzle-orm";
+import { eventTypeLabel, formatBRL } from "@/lib/format";
+import { makeT, type Lang, type T } from "@/lib/i18n";
 import { db } from "../db";
 import { events, locations } from "../db/schema";
-import { DEFAULT_PACKAGES, latestPlan, type EventTypeKey, type Priority } from "../services/planning";
+import { defaultPlanItems, latestPlan, type EventTypeKey } from "../services/planning";
 import type { EngineResult, EngineRun, PlannerEngine } from "./engines";
 import { extractEventInfo, matchLocation } from "./extract";
 import { eventSnapshot, executeTool } from "./tools";
@@ -18,6 +19,9 @@ export class RulesEngine implements PlannerEngine {
   model = "demo-rules";
 
   async run({ userMessage, ctx, ui, events: progress }: EngineRun): Promise<EngineResult> {
+    const lang: Lang = ctx.lang ?? "pt";
+    const t = makeT(lang);
+    const last = Boolean(ctx.lastMessage);
     const toolCalls: EngineResult["toolCalls"] = [];
     const call = async (name: string, input: unknown) => {
       progress?.onStatus?.(`tool:${name}`);
@@ -38,19 +42,8 @@ export class RulesEngine implements PlannerEngine {
     }
     let locationName: string | undefined = ex.locationHint;
     if (!locationName) {
-      const all = await db.select({ id: locations.id, name: locations.name, city: locations.city }).from(locations).where(eq(locations.active, true));
-      const words = msgNorm.length <= 40 ? msgNorm : "";
-      const hit = words ? matchLocation(words, all) : null;
-      if (hit) locationName = hit.precision === "city" ? hit.loc.city : hit.loc.name;
-      else {
-        // compara sem acentos: \b não funciona com letras acentuadas
-        const plain = ` ${stripAccents(userMessage).toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-        const sorted = [...all].sort((a, b) => b.name.length - a.name.length);
-        const byName = sorted.find((l) => l.name !== "Centro" && plain.includes(` ${stripAccents(l.name).toLowerCase()} `));
-        const byCity = byName ? null : sorted.find((l) => l.city !== "Rio de Janeiro" && plain.includes(` ${stripAccents(l.city).toLowerCase()} `));
-        if (byName) locationName = byName.name;
-        else if (byCity) locationName = byCity.city;
-      }
+      const all = await db.select({ id: locations.id, name: locations.name, city: locations.city }).from(locations).where(and(eq(locations.active, true), eq(locations.curated, true)));
+      locationName = findLocationInText(msgNorm, all) ?? undefined;
     }
 
     const prefs = (before.preferencias ?? {}) as Record<string, unknown>;
@@ -78,53 +71,50 @@ export class RulesEngine implements PlannerEngine {
       const slug = ex.serviceKeywords[0];
       const item = plan.items.find((i) => i.category.slug === slug);
       await call("buscar_fornecedores", { categoria_slug: slug, budget_max_reais: item ? item.allocated / 100 : undefined, limite: 6 });
-      return this.finish(toolCalls, ui, "Aqui estão mais opções cadastradas para essa categoria, já filtradas pela sua região, data e número de convidados.");
+      return this.finish(toolCalls, ui, t("Aqui estão mais opções cadastradas para essa categoria, já filtradas pela sua região, data e número de convidados.", "Here are more registered options for that category, already filtered by your area, date and guest count."));
+    }
+
+    // Última mensagem: sem convidados, assume 50 (e avisa) para conseguir entregar o planejamento
+    let assumedGuests = false;
+    if (last && !snap.convidados && snap.tipo !== "OUTRO" && snap.local_reconhecido) {
+      const r = await call("atualizar_evento", { convidados: 50 });
+      Object.assign(snap, (r.evento ?? {}) as object);
+      assumedGuests = true;
     }
 
     // Perguntas naturais quando faltam dados essenciais (máx. 3)
     const questions: string[] = [];
-    if (snap.tipo === "OUTRO" && !ex.type) questions.push("que tipo de festa você está planejando (aniversário, casamento, 15 anos, chá de bebê…)?");
+    if (snap.tipo === "OUTRO" && !ex.type) questions.push(t("que tipo de festa você está planejando (aniversário, casamento, 15 anos, chá de bebê…)?", "what kind of party are you planning (birthday, wedding, sweet fifteen, baby shower…)?"));
     if (!snap.local_reconhecido) {
       const aviso = String(upd.aviso_local ?? "");
       questions.push(
         aviso.startsWith("Cidade reconhecida")
-          ? "em qual bairro do Rio vai ser? Assim eu encontro fornecedores que atendem perto de você."
+          ? t("em qual bairro do Rio vai ser? Assim eu encontro fornecedores que atendem perto de você.", "which Rio neighborhood will it be in? That way I can find vendors near you.")
           : aviso
-            ? "em qual bairro ou cidade da Região Metropolitana do Rio vai ser? (por enquanto atendemos só essa região)"
-            : "em qual bairro ou cidade vai ser a festa?",
+            ? t("em qual bairro ou cidade da Região Metropolitana do Rio vai ser? (por enquanto atendemos só essa região)", "which neighborhood or city in the Rio metro area will it be in? (for now we only cover this region)")
+            : t("em qual bairro ou cidade vai ser a festa?", "which neighborhood or city will the party be in?"),
       );
     }
-    if (!snap.convidados) questions.push("quantas pessoas você pretende convidar?");
-    if (!snap.orcamento_total_reais && questions.length < 3) questions.push("qual é o orçamento total que você quer investir?");
-    if (!snap.data && !snap.data_flexivel && questions.length < 3) questions.push("já tem uma data em mente? (se ainda não, tudo bem)");
-    if (snap.ja_tem_local == null && snap.tipo !== "OUTRO" && questions.length < 3 && !removed.has("espaco-de-festas")) questions.push("você já tem um local definido ou quer sugestões de espaço?");
+    if (!snap.convidados) questions.push(t("quantas pessoas você pretende convidar?", "how many people do you plan to invite?"));
+    if (!snap.orcamento_total_reais && questions.length < 3) questions.push(t("qual é o orçamento total que você quer investir?", "what total budget do you have in mind?"));
+    if (!snap.data && !snap.data_flexivel && questions.length < 3) questions.push(t("já tem uma data em mente? (se ainda não, tudo bem)", "do you have a date in mind? (it's fine if not yet)"));
+    if (snap.ja_tem_local == null && snap.tipo !== "OUTRO" && questions.length < 3 && !removed.has("espaco-de-festas")) questions.push(t("você já tem um local definido ou quer sugestões de espaço?", "do you already have a venue or would you like venue suggestions?"));
 
+    // Tipo + bairro + convidados bastam para montar o planejamento; o orçamento é opcional.
     const essentialMissing = snap.tipo === "OUTRO" || !snap.local_reconhecido || !snap.convidados;
-    if (essentialMissing || (!snap.orcamento_total_reais && !plan)) {
-      const intro = before.convidados || before.local_reconhecido ? "Anotado!" : "Que legal, vamos planejar juntos!";
-      const known = describeKnown(snap);
-      return this.finish(
-        toolCalls,
-        ui,
-        `${intro}${known ? ` Até aqui tenho: ${known}.` : ""} Antes de montar o planejamento e procurar fornecedores, me conta: ${joinQuestions(questions.slice(0, 3))}`,
-      );
+    if (essentialMissing) {
+      const intro = before.convidados || before.local_reconhecido ? t("Anotado!", "Got it!") : t("Que legal, vamos planejar juntos!", "Great, let's plan it together!");
+      const known = describeKnown(snap, lang);
+      const knownTxt = known ? ` ${t("Até aqui tenho", "So far I have")}: ${known}.` : "";
+      if (last) {
+        const missing = [snap.tipo === "OUTRO" && t("o tipo de festa", "the type of party"), !snap.local_reconhecido && t("o bairro", "the neighborhood"), !snap.convidados && t("o número de convidados", "the guest count")].filter((x): x is string => Boolean(x));
+        return this.finish(toolCalls, ui, `${intro}${knownTxt} ${t(`Para montar o planejamento, eu ainda precisaria saber ${listJoin(missing, t)}.`, `To build the plan, I would still need ${listJoin(missing, t)}.`)}`);
+      }
+      return this.finish(toolCalls, ui, `${intro}${knownTxt} ${t("Antes de montar o planejamento e procurar fornecedores, me conta:", "Before I build the plan and look for vendors, tell me:")} ${joinQuestions(questions.slice(0, 3), t)}`);
     }
 
     // Monta o planejamento
-    const type = snap.tipo as EventTypeKey;
-    const items: { categoria_slug: string; prioridade: Priority; motivo?: string }[] = [];
-    for (const d of desired) items.push({ categoria_slug: d, prioridade: "ESSENTIAL", motivo: "Você pediu este serviço" });
-    // Serviços que se substituem: se a pessoa escolheu um, não sugerimos o outro
-    const SUBSTITUTES: Record<string, string[]> = { churrasco: ["buffet"], "food-trucks": ["buffet"], "sitios-e-chacaras": ["espaco-de-festas"] };
-    const replaced = new Set([...desired].flatMap((d) => SUBSTITUTES[d] ?? []));
-    for (const p of DEFAULT_PACKAGES[type] ?? DEFAULT_PACKAGES.OUTRO) {
-      if (items.some((i) => i.categoria_slug === p.slug) || replaced.has(p.slug)) continue;
-      // Quando a pessoa listou o que quer, o restante do pacote vira sugestão (exceto o local)
-      let prioridade = p.priority;
-      if (desired.size && p.slug !== "espaco-de-festas") prioridade = p.priority === "ESSENTIAL" ? "RECOMMENDED" : "OPTIONAL";
-      items.push({ categoria_slug: p.slug, prioridade, motivo: desired.size ? "Sugestão comum para este tipo de festa" : undefined });
-    }
-    const final = items.filter((i) => !removed.has(i.categoria_slug) && !(snap.ja_tem_local && i.categoria_slug === "espaco-de-festas"));
+    const final = defaultPlanItems({ type: snap.tipo as EventTypeKey, desired, removed, hasVenue: snap.ja_tem_local, lang });
     const planRes = await call("montar_planejamento", { itens: final, buscar_fornecedores: false });
     const planItems = (planRes.itens as { categoria: string; nome: string; prioridade: string; verba_sugerida_reais: number }[]) ?? [];
 
@@ -144,16 +134,27 @@ export class RulesEngine implements PlannerEngine {
     }
 
     const ev = await db.query.events.findFirst({ where: eq(events.id, ctx.eventId) });
+    const finalSnap = await eventSnapshot(ctx.eventId);
     const parts: string[] = [];
-    const opening = `Montei um planejamento para ${describeKnown(snap)}.`;
-    if (ev?.budgetTotal) parts.push(`${opening} Distribuí os ${formatBRL(ev.budgetTotal)} entre os serviços e deixei uma reserva para imprevistos — os valores são estimativas de referência, não orçamentos.`);
-    else parts.push(`${opening} Os valores são estimativas de referência. Se me disser o orçamento total, eu distribuo a verba entre os serviços.`);
+    const opening = t(`Montei um planejamento para ${describeKnown(finalSnap, lang)}.`, `I built a plan for ${describeKnown(finalSnap, lang)}.`);
+    if (ev?.budgetTotal) parts.push(`${opening} ${t(`Distribuí os ${formatBRL(ev.budgetTotal)} entre os serviços e deixei uma reserva para imprevistos — os valores são estimativas de referência, não orçamentos.`, `I split the ${formatBRL(ev.budgetTotal)} across the services and set aside a contingency reserve — amounts are reference estimates, not quotes.`)}`);
+    else parts.push(`${opening} ${last ? t("Os valores são estimativas de referência.", "Amounts are reference estimates.") : t("Os valores são estimativas de referência. Se me disser o orçamento total, eu distribuo a verba entre os serviços.", "Amounts are reference estimates. Tell me your total budget and I will split it across the services.")}`);
+    if (assumedGuests) parts.push(t("Considerei 50 convidados porque esse número não foi informado.", "I assumed 50 guests because the number was not given."));
     const warnings = (planRes.alertas as string[]) ?? [];
     if (warnings.length) parts.push(`⚠️ ${warnings[0]}`);
-    if (found.length) parts.push(`Encontrei fornecedores cadastrados que atendem sua região para: ${found.join(", ")}.`);
-    if (empty.length) parts.push(`Ainda não temos fornecedores compatíveis para ${empty.join(", ")} nessa região/data. Posso procurar em bairros vizinhos ou você pode deixar essa categoria para depois.`);
-    if (anyDemo) parts.push("Atenção: os fornecedores exibidos nesta versão de teste são exemplos de demonstração.");
-    parts.push('Revise os cards e toque em "Solicitar orçamento" nos que te interessarem. Quer tirar algum serviço ou mudar o orçamento?');
+    if (found.length) parts.push(t(`Encontrei fornecedores cadastrados que atendem sua região para: ${found.join(", ")}.`, `I found registered vendors serving your area for: ${found.join(", ")}.`));
+    if (empty.length)
+      parts.push(
+        last
+          ? t(`Ainda não temos fornecedores compatíveis para ${empty.join(", ")} nessa região/data. Veja bairros vizinhos no catálogo.`, `We don't have matching vendors for ${empty.join(", ")} in that area/date yet. Check nearby neighborhoods in the catalog.`)
+          : t(`Ainda não temos fornecedores compatíveis para ${empty.join(", ")} nessa região/data. Posso procurar em bairros vizinhos ou você pode deixar essa categoria para depois.`, `We don't have matching vendors for ${empty.join(", ")} in that area/date yet. I can look in nearby neighborhoods or you can leave that category for later.`),
+      );
+    if (anyDemo) parts.push(t("Atenção: os fornecedores exibidos nesta versão de teste são exemplos de demonstração.", "Note: the vendors shown in this test version are demo examples."));
+    parts.push(
+      last
+        ? t('Revise os cards e toque em "Solicitar orçamento" nos que te interessarem.', 'Review the cards and tap "Request a quote" on the ones you like.')
+        : t('Revise os cards e toque em "Solicitar orçamento" nos que te interessarem. Quer tirar algum serviço ou mudar o orçamento?', 'Review the cards and tap "Request a quote" on the ones you like. Want to remove a service or change the budget?'),
+    );
 
     return this.finish(toolCalls, ui, parts.join("\n\n"));
   }
@@ -163,19 +164,40 @@ export class RulesEngine implements PlannerEngine {
   }
 }
 
-function describeKnown(s: Awaited<ReturnType<typeof eventSnapshot>>): string {
+export function describeKnown(s: Awaited<ReturnType<typeof eventSnapshot>>, lang: Lang = "pt"): string {
+  const t = makeT(lang);
   const bits: string[] = [];
-  if (s.tipo !== "OUTRO") bits.push(s.tipo_label.toLowerCase());
-  if (s.convidados) bits.push(`${s.convidados} pessoas`);
-  if (s.local_reconhecido && s.local) bits.push(`em ${s.local}`);
-  if (s.orcamento_total_reais) bits.push(`orçamento de ${formatBRL(s.orcamento_total_reais * 100)}`);
-  if (s.data) bits.push(`no dia ${new Date(`${s.data}T12:00:00`).toLocaleDateString("pt-BR")}`);
+  if (s.tipo !== "OUTRO") bits.push(eventTypeLabel(s.tipo, lang).toLowerCase());
+  if (s.convidados) bits.push(t(`${s.convidados} pessoas`, `${s.convidados} people`));
+  if (s.local_reconhecido && s.local) bits.push(t(`em ${s.local}`, `in ${s.local}`));
+  if (s.orcamento_total_reais) bits.push(t(`orçamento de ${formatBRL(s.orcamento_total_reais * 100)}`, `a ${formatBRL(s.orcamento_total_reais * 100)} budget`));
+  if (s.data) bits.push(t(`no dia ${new Date(`${s.data}T12:00:00`).toLocaleDateString("pt-BR")}`, `on ${new Date(`${s.data}T12:00:00`).toLocaleDateString("en-US")}`));
   return bits.join(", ");
 }
 
-function joinQuestions(qs: string[]): string {
+export function listJoin(items: string[], t: T): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} ${t("e", "and")} ${items[items.length - 1]}`;
+}
+
+function joinQuestions(qs: string[], t: T): string {
   const cap = (q: string) => q.charAt(0).toUpperCase() + q.slice(1);
-  return qs.map((q, i) => (i === 0 ? q : i === qs.length - 1 ? `E ${q}` : cap(q))).join(" ");
+  const and = t("E", "And");
+  return qs.map((q, i) => (i === 0 ? q : i === qs.length - 1 ? `${and} ${q}` : cap(q))).join(" ");
+}
+
+/** Procura um bairro ou município cadastrado citado no texto. */
+export function findLocationInText(message: string, all: { name: string; city: string }[]): string | null {
+  const msg = message.trim();
+  const hit = msg.length <= 40 ? matchLocation(msg, all.map((l, i) => ({ ...l, id: String(i) }))) : null;
+  if (hit) return hit.precision === "city" ? hit.loc.city : hit.loc.name;
+  // compara sem acentos: \b não funciona com letras acentuadas
+  const plain = ` ${stripAccents(msg).toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const sorted = [...all].sort((a, b) => b.name.length - a.name.length);
+  const byName = sorted.find((l) => l.name !== "Centro" && plain.includes(` ${stripAccents(l.name).toLowerCase()} `));
+  if (byName) return byName.name;
+  const byCity = sorted.find((l) => l.city !== "Rio de Janeiro" && plain.includes(` ${stripAccents(l.city).toLowerCase()} `));
+  return byCity ? byCity.city : null;
 }
 
 function stripAccents(s: string) {

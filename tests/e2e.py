@@ -15,7 +15,8 @@ with sync_playwright() as p:
     page.goto(B); page.screenshot(path=f"{S}/01-home.png", full_page=True)
     # Jornada IA (anônima)
     page.goto(f"{B}/planejar?q="+ "Quero fazer uma festa de aniversário infantil para 80 pessoas, no Rio de Janeiro, com orçamento de R$ 8.000. Quero brinquedos para crianças, churrasco, decoração e música.")
-    page.wait_for_selector("text=Você tem 3 de 3 mensagens"); page.wait_for_selector("text=em qual bairro", timeout=20000)
+    # o contador já desconta a mensagem no envio (2º teste de usabilidade)
+    page.wait_for_selector("text=Você tem 2 de 3 mensagens"); page.wait_for_selector("text=em qual bairro", timeout=20000)
     page.fill("#chat-input","Jacarepaguá, dia 20/12. Ainda não tenho local"); page.keyboard.press("Enter")
     page.wait_for_selector("text=Montei um planejamento", timeout=20000)
     page.wait_for_timeout(500); page.screenshot(path=f"{S}/02-planejar.png", full_page=True)
@@ -29,8 +30,8 @@ with sync_playwright() as p:
     login(page,"cliente@planfest.demo", f"/planejar?c={conv}")
     print("após login:", page.url)
     page.wait_for_selector("text=Montei um planejamento")
-    btns=page.get_by_role("button", name=re.compile("Solicitar orçamento"))
-    btns.nth(0).click(); btns.nth(1).click()
+    # a seleção feita como visitante continua após o login (2º teste de usabilidade)
+    page.wait_for_selector("text=2 fornecedores selecionados")
     page.get_by_role("button", name="Pedir orçamentos").click()
     page.wait_for_function("document.querySelector('#qd-desc') && document.querySelector('#qd-desc').value.length > 10", timeout=10000)
     page.screenshot(path=f"{S}/03-dialogo-orcamento.png")
@@ -68,10 +69,10 @@ with sync_playwright() as p:
     d0=_dt.date.today()+_dt.timedelta(days=40)
     page.fill("#bf",d0.isoformat()); page.fill("#bt",(d0+_dt.timedelta(days=2)).isoformat()); page.get_by_role("button", name="Bloquear período").click(); page.wait_for_selector("text=3 datas bloqueadas")
     page.screenshot(path=f"{S}/11-agenda.png", full_page=True)
-    # Perfil: uma única categoria (rádio) e serviço herda a categoria
-    page.goto(f"{B}/fornecedor/perfil"); assert page.locator("input[name=categoryId]:checked").count()==1; assert page.locator("input[type=checkbox][name=categories]").count()==0
-    assert page.locator("#sc").count()==0
-    print("agenda e categoria única: OK")
+    # Perfil: categorias em caixas de seleção (até 3); com uma categoria, o serviço a herda sem perguntar
+    page.goto(f"{B}/fornecedor/perfil"); assert page.locator("input[type=checkbox][name=categoryId]:checked").count()==1
+    assert page.locator("#scat").count()==0
+    print("agenda e categorias: OK")
     logout(page); login(page,"cliente@planfest.demo"); page.goto(opp.replace("/fornecedor/oportunidades/","/painel/solicitacoes/"))
     expect(page.get_by_text("Contato do fornecedor")).to_be_visible(); print("cliente vê contato liberado após confirmação")
     # Admin
@@ -80,6 +81,8 @@ with sync_playwright() as p:
     # Admin: abas por etapa, ordenadas pela data da solicitação
     page.goto(f"{B}/admin/fornecedores"); page.get_by_role("button", name=re.compile("^Aprovar")).first.click(); page.wait_for_selector("text=aprovado.")
     page.goto(f"{B}/admin/fornecedores?aba=verificar"); n_ver=page.get_by_role("button", name=re.compile("^Verificar")).count()
+    # o selo exige declarar que o documento e o contato foram conferidos (teste de usabilidade 28/11)
+    page.locator("input[name=conferido]").first.check()
     page.get_by_role("button", name=re.compile("^Verificar")).first.click(); page.wait_for_selector("text=recebeu o selo de verificado")
     assert page.get_by_role("button", name=re.compile("^Verificar")).count()==n_ver-1
     page.goto(f"{B}/admin/fornecedores?aba=verificados"); page.get_by_role("button", name=re.compile("^Remover selo")).first.click(); page.wait_for_selector("text=Selo de verificado removido")
@@ -99,6 +102,7 @@ with sync_playwright() as p:
     v.goto(f"{B}/planejar"); v.wait_for_selector("text=Você tem 3 de 3 mensagens")
     for i,txt in enumerate(["Aniversário para 40 pessoas na Tijuca", "Orçamento de R$ 5 mil", "Sem decoração"]):
         v.fill("#chat-input",txt); v.keyboard.press("Enter"); v.wait_for_selector(f"text=Você {'tem '+str(2-i)+' de 3' if i<2 else 'usou as 3'}", timeout=20000)
+        v.wait_for_function("document.querySelectorAll('.typing-dot').length === 0", timeout=20000)  # espera a resposta terminar
     v.wait_for_selector("text=Suas mensagens com a assistente acabaram"); assert v.locator("#chat-input").count()==0
     v.screenshot(path=f"{S}/14-limite-ia.png", full_page=True)
     r=v.request.post(f"{B}/api/ai/chat", data={"message":"mais uma"}); assert r.status==429 and r.json()["code"]=="AI_LIMIT", r.status

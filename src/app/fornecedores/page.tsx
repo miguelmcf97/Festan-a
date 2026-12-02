@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ProviderCard } from "@/components/provider-card";
 import { Button, EmptyState, Input, LinkButton, PageTitle, Select } from "@/components/ui";
-import { listActiveCategories, listLocations, searchProviders } from "@/server/services/search";
+import { listActiveCategories, listLocations, providerCountByCategory, searchProviders } from "@/server/services/search";
 import { categoryName, groupName } from "@/lib/i18n";
+import { locationLabel } from "@/lib/format";
 import { getT } from "@/server/i18n";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -17,7 +18,7 @@ type SP = { categoria?: string; local?: string; data?: string; convidados?: stri
 export default async function Fornecedores({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const { lang, t } = await getT();
-  const [cats, locs] = await Promise.all([listActiveCategories(), listLocations()]);
+  const [cats, locs, counts] = await Promise.all([listActiveCategories(), listLocations(), providerCountByCategory()]);
   const guests = sp.convidados ? Number.parseInt(sp.convidados, 10) : null;
   const date = sp.data && /^\d{4}-\d{2}-\d{2}$/.test(sp.data) ? sp.data : null;
   const res = await searchProviders({
@@ -48,7 +49,7 @@ export default async function Fornecedores({ searchParams }: { searchParams: Pro
             <option value="">{t("Todas", "All")}</option>
             {[...new Set(cats.map((c) => c.group))].map((g) => (
               <optgroup key={g} label={groupName(g, lang)}>
-                {cats.filter((c) => c.group === g).map((c) => <option key={c.slug} value={c.slug}>{categoryName(c, lang)}</option>)}
+                {cats.filter((c) => c.group === g).map((c) => <option key={c.slug} value={c.slug}>{categoryName(c, lang)}{counts.get(c.id) ? "" : ` (${t("em breve", "coming soon")})`}</option>)}
               </optgroup>
             ))}
           </Select>
@@ -59,7 +60,8 @@ export default async function Fornecedores({ searchParams }: { searchParams: Pro
             <option value="">{t("Qualquer lugar", "Anywhere")}</option>
             {[...new Set(locs.map((l) => l.city))].map((city) => (
               <optgroup key={city} label={city}>
-                {locs.filter((l) => l.city === city).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                {/* nome + cidade: com o select fechado, "Centro" sozinho não diz qual das 7 cidades */}
+                {locs.filter((l) => l.city === city).map((l) => <option key={l.id} value={l.id}>{locationLabel(l)}</option>)}
               </optgroup>
             ))}
           </Select>

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
   availability,
@@ -13,12 +13,19 @@ import {
   reviews,
 } from "../db/schema";
 
-export { assertTransition, BusinessRuleError, QUOTE_TRANSITIONS, type QuoteStatus } from "@/lib/quote-rules";
-import { assertTransition, BusinessRuleError, type QuoteStatus } from "@/lib/quote-rules";
+import { publicProviderWhere } from "./providers";
+export { assertTransition, bookingDeadline, BusinessRuleError, QUOTE_TRANSITIONS, type QuoteStatus } from "@/lib/quote-rules";
+import { assertTransition, BOOKING_CONFIRM_HOURS, BOOKING_REMINDER_BEFORE_HOURS, BusinessRuleError, type QuoteStatus } from "@/lib/quote-rules";
+import { formatDateTime } from "@/lib/format";
 
 export async function notify(userId: string, type: string, title: string, body: string, link?: string) {
   await db.insert(notifications).values({ userId, type, title, body, link });
   // Futuro: e-mail/WhatsApp via fila (ver ARQUITETURA_TECNICA.md §Notificações)
+}
+
+/** Abrir o item vinculado marca como lidas as notificações que apontam para ele. */
+export async function markNotificationsReadFor(userId: string, link: string) {
+  await db.update(notifications).set({ readAt: new Date() }).where(and(eq(notifications.userId, userId), eq(notifications.link, link), isNull(notifications.readAt)));
 }
 
 async function getQuoteForProvider(quoteId: string, ownerUserId: string) {
@@ -48,7 +55,7 @@ export async function createQuoteRequests(input: {
 }) {
   const ev = await db.query.events.findFirst({ where: eq(events.id, input.eventId) });
   if (!ev || ev.ownerId !== input.consumerId) throw new BusinessRuleError("Evento não encontrado");
-  const provs = await db.query.providers.findMany({ where: and(inArray(providers.id, input.items.map((i) => i.providerId)), eq(providers.status, "APPROVED")) });
+  const provs = await db.query.providers.findMany({ where: and(inArray(providers.id, input.items.map((i) => i.providerId)), publicProviderWhere()) });
   const created: string[] = [];
   const skipped: string[] = [];
   for (const it of input.items) {
@@ -85,14 +92,21 @@ export async function acceptProposal(proposalId: string, consumerId: string) {
     throw new BusinessRuleError("Proposta expirada — peça ao fornecedor uma nova");
   }
   assertTransition(p.quoteRequest.status as QuoteStatus, "PROPOSAL_ACCEPTED");
+  const confirmBy = new Date(Date.now() + BOOKING_CONFIRM_HOURS * 3_600_000);
   await db.transaction(async (tx) => {
     await tx.update(proposals).set({ status: "ACCEPTED" }).where(eq(proposals.id, p.id));
     await tx.update(proposals).set({ status: "REJECTED" }).where(and(eq(proposals.quoteRequestId, p.quoteRequestId), ne(proposals.id, p.id), eq(proposals.status, "SENT")));
     await tx.update(quoteRequests).set({ status: "PROPOSAL_ACCEPTED" }).where(eq(quoteRequests.id, p.quoteRequestId));
-    await tx.insert(bookings).values({ proposalId: p.id, eventId: p.quoteRequest.eventId, consumerId, providerId: p.quoteRequest.providerId, amount: p.amount });
+    await tx.insert(bookings).values({ proposalId: p.id, eventId: p.quoteRequest.eventId, consumerId, providerId: p.quoteRequest.providerId, amount: p.amount, confirmBy });
     await tx.update(events).set({ status: "CONTRACTING" }).where(eq(events.id, p.quoteRequest.eventId));
   });
-  await notify(p.quoteRequest.provider.ownerId, "PROPOSAL_ACCEPTED", "Proposta aceita — confirme a contratação", "O cliente aceitou sua proposta. Confirme para fechar a contratação.", `/fornecedor/oportunidades/${p.quoteRequestId}`);
+  await notify(
+    p.quoteRequest.provider.ownerId,
+    "PROPOSAL_ACCEPTED",
+    "Proposta aceita — confirme a contratação",
+    `O cliente aceitou sua proposta. Confirme ou libere a reserva até ${formatDateTime(confirmBy)}.`,
+    `/fornecedor/oportunidades/${p.quoteRequestId}`,
+  );
 }
 
 export async function rejectProposal(proposalId: string, consumerId: string) {
@@ -219,4 +233,52 @@ export async function refreshProviderMetrics(providerId: string) {
       review_count = (SELECT COUNT(*)::int FROM reviews WHERE provider_id = ${providerId} AND status='PUBLISHED'),
       response_rate = COALESCE((SELECT AVG(CASE WHEN first_response_at IS NOT NULL THEN 1.0 ELSE 0 END)::float FROM quote_requests WHERE provider_id = ${providerId} AND created_at < now() - interval '48 hours'), p.response_rate)
     WHERE p.id = ${providerId}`);
+}
+
+// ───────────── Prazo de confirmação das reservas (SLA) ─────────────
+
+let lastReminderRun = 0;
+
+/**
+ * Envia os avisos do prazo de confirmação (idempotente: cada aviso sai uma vez por reserva).
+ * - Faltando 24 h: lembrete ao fornecedor.
+ * - Prazo vencido: aviso ao cliente (pode aguardar ou cancelar e escolher outro) e ao fornecedor.
+ * Roda no máximo a cada 10 min por instância (chamado após as páginas e por /api/cron/lembretes).
+ */
+export async function processBookingReminders(force = false) {
+  if (!force && Date.now() - lastReminderRun < 10 * 60_000) return { reminders: 0, overdue: 0 };
+  lastReminderRun = Date.now();
+  const now = new Date();
+  const remindAt = sql`coalesce(${bookings.confirmBy}, ${bookings.createdAt} + interval '${sql.raw(String(BOOKING_CONFIRM_HOURS))} hours') - interval '${sql.raw(String(BOOKING_REMINDER_BEFORE_HOURS))} hours'`;
+  const deadline = sql`coalesce(${bookings.confirmBy}, ${bookings.createdAt} + interval '${sql.raw(String(BOOKING_CONFIRM_HOURS))} hours')`;
+
+  const toRemind = await db
+    .update(bookings)
+    .set({ reminderSentAt: now })
+    .where(and(eq(bookings.status, "PENDING_CONFIRMATION"), isNull(bookings.reminderSentAt), sql`${remindAt} <= now()`))
+    .returning({ id: bookings.id, proposalId: bookings.proposalId, providerId: bookings.providerId, confirmBy: bookings.confirmBy, createdAt: bookings.createdAt });
+  const overdue = await db
+    .update(bookings)
+    .set({ overdueNoticeAt: now })
+    .where(and(eq(bookings.status, "PENDING_CONFIRMATION"), isNull(bookings.overdueNoticeAt), sql`${deadline} <= now()`))
+    .returning({ id: bookings.id, proposalId: bookings.proposalId, providerId: bookings.providerId, consumerId: bookings.consumerId, confirmBy: bookings.confirmBy, createdAt: bookings.createdAt });
+
+  const info = async (proposalId: string) =>
+    db.query.proposals.findFirst({ where: eq(proposals.id, proposalId), columns: { quoteRequestId: true }, with: { quoteRequest: { columns: { id: true }, with: { provider: { columns: { ownerId: true, tradeName: true } } } } } });
+  const when = (b: { confirmBy: Date | null; createdAt: Date }) => formatDateTime(b.confirmBy ?? new Date(b.createdAt.getTime() + BOOKING_CONFIRM_HOURS * 3_600_000));
+
+  for (const b of toRemind) {
+    const p = await info(b.proposalId);
+    if (!p) continue;
+    // Se o prazo já venceu, o aviso de vencimento abaixo cobre o fornecedor
+    if (overdue.some((o) => o.id === b.id)) continue;
+    await notify(p.quoteRequest.provider.ownerId, "BOOKING_REMINDER", "Lembrete: confirme a reserva", `O cliente aguarda sua confirmação até ${when(b)}. Confirme ou libere a data.`, `/fornecedor/oportunidades/${p.quoteRequestId}`);
+  }
+  for (const b of overdue) {
+    const p = await info(b.proposalId);
+    if (!p) continue;
+    await notify(p.quoteRequest.provider.ownerId, "BOOKING_OVERDUE", "Prazo de confirmação vencido", `A reserva aguardava sua confirmação até ${when(b)}. Confirme agora ou libere a data para o cliente.`, `/fornecedor/oportunidades/${p.quoteRequestId}`);
+    await notify(b.consumerId, "BOOKING_OVERDUE", `${p.quoteRequest.provider.tradeName} ainda não confirmou`, "O prazo de confirmação venceu. Você pode aguardar ou cancelar e pedir orçamento a outro fornecedor.", `/painel/solicitacoes/${p.quoteRequestId}`);
+  }
+  return { reminders: toRemind.length, overdue: overdue.length };
 }

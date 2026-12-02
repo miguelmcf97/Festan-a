@@ -1,6 +1,6 @@
 # Regras de negócio
 
-> Última revisão: 24/11/2026. Fonte da verdade no código: `src/lib/quote-rules.ts` (estados) e `src/server/services/quotes.ts` (operações).
+> Última revisão: 29/11/2026 (correções do teste de usabilidade de 28/11/2026). Fonte da verdade no código: `src/lib/quote-rules.ts` (estados) e `src/server/services/quotes.ts` (operações).
 
 ## 1. Vocabulário (nunca confundir)
 
@@ -9,7 +9,7 @@
 | **Estimativa** | Faixa de custo calculada pela Planfest para um serviço no planejamento | Nenhum. Sempre rotulada "estimativa de referência" |
 | **Solicitação de orçamento** | Pedido do cliente a um fornecedor, para um evento e uma categoria | Nenhum |
 | **Proposta** | Valor, itens inclusos, condições e validade enviados pelo fornecedor | Vale até a validade; o fornecedor pode substituí-la |
-| **Reserva** | Cliente aceitou a proposta; aguardando o fornecedor confirmar (`booking = PENDING_CONFIRMATION`) | Unilateral |
+| **Reserva** | Cliente aceitou a proposta; aguardando o fornecedor confirmar (`booking = PENDING_CONFIRMATION`) em até **48 h** | Unilateral |
 | **Contratação confirmada** | Fornecedor confirmou a reserva (`booking = CONFIRMED`) | Bilateral; data bloqueada na agenda; contatos liberados |
 | **Concluída** | Fornecedor marcou o serviço como prestado após a data do evento | Libera avaliação |
 
@@ -41,7 +41,7 @@ DECLINED   CANCELLED (fornecedor libera / cliente cancela)   CANCELLED
 | AWAITING_INFO | IN_REVIEW | Cliente | Ao responder a mensagem |
 | NEW, IN_REVIEW, AWAITING_INFO, QUOTED | QUOTED | Fornecedor | Envia proposta (valor > 0, validade futura). Proposta aberta anterior vira WITHDRAWN |
 | QUOTED | PROPOSAL_ACCEPTED | Cliente | Aceita proposta SENT e não expirada → cria booking PENDING_CONFIRMATION; outras propostas abertas da mesma solicitação → REJECTED |
-| PROPOSAL_ACCEPTED | BOOKED | Fornecedor | Confirma → booking CONFIRMED; data marcada BOOKED na agenda |
+| PROPOSAL_ACCEPTED | BOOKED | Fornecedor | Confirma → booking CONFIRMED; data marcada BOOKED na agenda. Prazo: 48 h após o aceite (ver §3.1) |
 | PROPOSAL_ACCEPTED | CANCELLED | Fornecedor | "Não posso atender" com motivo → booking CANCELLED |
 | BOOKED | COMPLETED | Fornecedor | Só a partir da data do evento → booking COMPLETED; cliente convidado a avaliar |
 | Qualquer não final | CANCELLED | Cliente | Com motivo opcional; reservas/contratações abertas canceladas e data liberada |
@@ -49,11 +49,23 @@ DECLINED   CANCELLED (fornecedor libera / cliente cancela)   CANCELLED
 
 Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem transições. Transições inválidas lançam `BusinessRuleError`.
 
+### 3.1 Prazo de confirmação da reserva (SLA)
+
+- Ao aceitar uma proposta, a reserva ganha `confirm_by` = aceite + 48 h (`BOOKING_CONFIRM_HOURS` em `src/lib/quote-rules.ts`).
+- O cliente vê o prazo na solicitação; o fornecedor vê "Confirmar até…" no painel e na oportunidade.
+- Faltando 24 h: lembrete ao fornecedor. Prazo vencido: aviso ao fornecedor e ao cliente (pode aguardar ou cancelar e pedir a outro fornecedor). Cada aviso sai uma vez por reserva.
+- Os avisos rodam depois das páginas (no máximo a cada 10 min por instância) e, na VPS, por `GET /api/cron/lembretes` com `Authorization: Bearer $CRON_SECRET`.
+- Depois do aceite, "Cancelar" fica recolhido ("Precisa desistir?"), exceto com o prazo vencido.
+
+### 3.2 Pagamento
+
+- Nesta fase a Planfest **não processa pagamentos**. Cliente e fornecedor combinam sinal e forma de pagamento pelas mensagens da solicitação, depois da contratação confirmada; o fornecedor deve escrever as condições na proposta. O aviso aparece para o cliente a partir do orçamento enviado e para o fornecedor desde o pedido novo; a IA dá a mesma orientação.
+
 **Primeira resposta:** qualquer ação do fornecedor (análise, pergunta, proposta, mensagem, recusa) registra `first_response_at` — base da taxa de resposta usada no ranking.
 
 ## 4. Busca e recomendação
 
-1. Só fornecedores `APPROVED` aparecem (catálogo e IA).
+1. Só fornecedores **visíveis** aparecem: cadastro `APPROVED` **e** conta do usuário dono `ACTIVE` (`publicProviderWhere` em `src/server/services/providers.ts`). Vale para catálogo, busca, IA, contagens de categoria da home, página pública e criação de solicitações. Categoria sem fornecedor visível aparece na home como "em breve".
 2. Região: atende se o bairro do evento está nas áreas atendidas, é o bairro base, ou está dentro do raio (Haversine, km). Sem bairro informado, não filtra.
 3. Data: exclui fornecedores com a data bloqueada (BLOCKED) ou ocupada (BOOKED).
 4. Capacidade: exclui se `max_guests` < convidados; avisa se `min_guests` > convidados.
@@ -73,11 +85,17 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 
 ## 6. Fornecedores: cadastro, aprovação e verificação
 
-- Cadastro exige CPF ou CNPJ com dígitos verificadores válidos, telefone, **uma única categoria**, bairro base, raio e descrição (≥ 30 caracteres). Entra como `PENDING_REVIEW`.
-- **Um fornecedor, uma categoria** (desde 24/11/2026): garantido no banco por índice único em `provider_categories(provider_id)`. Todo serviço cadastrado herda essa categoria. Ao trocar de categoria no perfil, os serviços da categoria anterior são desativados (não apagados). A migração `0001_one_category_per_provider` manteve, para quem tinha várias, a categoria com mais serviços ativos (empate: a primeira do catálogo).
+- Cadastro exige CPF ou CNPJ com dígitos verificadores válidos, telefone, a **categoria principal**, bairro base, raio e descrição (≥ 30 caracteres). Entra como `PENDING_REVIEW`.
+- **Até 3 categorias por fornecedor** (desde 29/11/2026, a pedido do teste de usabilidade; antes era uma só): escolhidas no perfil (`MAX_PROVIDER_CATEGORIES`). O índice único de `provider_categories(provider_id)` foi removido na migração `0002`. Cada serviço pertence a uma das categorias do fornecedor; ao desmarcar uma categoria, os serviços dela são desativados (não apagados).
+- **Sem WhatsApp/Instagram** (desde 01/12/2026): o cadastro e o perfil não pedem mais WhatsApp nem redes sociais. Cliente e fornecedor conversam pelas mensagens da solicitação, dentro da Planfest. Telefone e e-mail do fornecedor só aparecem ao cliente depois da contratação confirmada.
+- **Bairro com erro de digitação**: se o bairro digitado for quase igual a um bairro já conhecido da mesma cidade (acentos, 1–2 letras trocadas, ou o começo inequívoco do nome — "Recreio" → "Recreio dos Bandeirantes"), o cadastro usa o bairro conhecido e avisa ("Bairro registrado como …").
+- **Bairro e município livres, no estado do Rio de Janeiro** (desde 30/11/2026): no cadastro e no perfil o fornecedor digita o município — qualquer um dos **92 municípios do estado do RJ** (base do IBGE), com sugestões enquanto digita — e o bairro (texto livre). Municípios de outros estados são recusados com aviso ("Por enquanto, aceitamos fornecedores apenas no estado do Rio de Janeiro"). Abrir outro estado = acrescentar a UF em `PROVIDER_UFS` (`src/server/services/br-cities.ts`) — decisão de praça. Se o bairro coincidir com um da lista de referência da praça, esse local é reaproveitado; senão é criado um local `curated = false`, com as coordenadas do bairro (OpenStreetMap/Nominatim, melhor esforço) ou, se não for encontrado, do centro do município (`precision = CITY`). Locais digitados por fornecedores **não** entram nos filtros do cliente nem na interpretação da IA, que continuam usando a lista de referência da praça piloto. `GEOCODER=off` desliga a consulta ao Nominatim.
+- **Fotos no cadastro**: o fornecedor já pode escolher até 8 fotos e o documento para o selo no próprio formulário de cadastro; os arquivos sobem logo depois de a conta ser criada.
+- **Fotos**: até 8 por fornecedor (JPG/PNG/WebP, reduzidas no navegador para ≤ 1600 px), guardadas em `provider_media`. A primeira é a capa do card; todas aparecem na galeria do perfil público.
+- **Documento para o selo**: PDF ou imagem (≤ 5 MB) enviado no perfil; visível só para o dono e o admin (`/api/midia/{id}`), nunca público.
 - **Fila do admin** em `/admin/fornecedores`, por etapa e pela data da solicitação de cadastro (padrão: mais antigas primeiro; dá para inverter): **Aprovar** (aguardando aprovação) → **Verificar** (aprovados sem selo) → **Remover selo** (verificados) → suspensos e rejeitados (reativar).
 - Aprovar = aparece no catálogo e na IA. Rejeitar/suspender = some imediatamente.
-- **Verificado** só após o admin conferir documento e contato. O selo é exibido em cards e perfil; "Não verificado" também é exibido (transparência).
+- **Verificado** só após o admin conferir documento e contato: na aba "Verificar" ele abre o documento enviado e precisa marcar "Conferi…" antes de conceder o selo (registrado na auditoria). O selo é exibido em cards e perfil; "Não verificado" também é exibido (transparência).
 - O documento nunca é exibido publicamente; no admin aparece mascarado.
 
 ## 6.1 Agenda do fornecedor
@@ -112,5 +130,49 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 |---|---|
 | Login | 8 tentativas / 15 min por IP+e-mail |
 | Cadastro | 5 / hora por IP |
-| Mensagens à IA | **3 por cliente no total** (somando conversas; visitante que entra na conta leva o uso junto; mensagem que falha não conta; admin sem limite; ajustável em Administração → Indicadores, 0 desliga). Além disso: 30 / hora por usuário ou visitante; 90 / hora por IP |
+| Mensagens à IA | **3 por cliente no total** (somando conversas; **saldo por origem da conversa** (desde 30/11/2026): a conversa iniciada como visitante mantém o saldo de visitante depois do login — não é trocado pelo saldo da conta —, e as conversas iniciadas já logado usam o saldo da conta; o contador desconta no envio e volta se a mensagem falhar; visitante que entra na conta leva o uso junto; mensagem que falha — erro técnico ou nada registrado — não conta (`ai_messages.counts_toward_limit = false`); o saldo aparece na home e no chat antes do envio; sem saldo, a caixa da home fica bloqueada; na última mensagem a IA não faz perguntas nem oferece próximos passos; admin sem limite; ajustável em Administração → Indicadores, 0 desliga). Além disso: 30 / hora por usuário ou visitante; 90 / hora por IP |
 | Solicitações de orçamento | 20 / dia por cliente |
+
+## Distribuição da verba do planejamento (desde 30/11/2026)
+
+- Nenhum serviço recebe verba sugerida abaixo do **mínimo estimado** (`src/lib/budget-allocation.ts`).
+- Reserva de 8% para imprevistos, reduzida (até zero) se faltar dinheiro para os mínimos.
+- Se o orçamento cobre todos os mínimos: cada serviço recebe o mínimo e a sobra é repartida pela folga (máx − mín) ponderada pela prioridade, sem passar do máximo; o excedente volta para a reserva.
+- Se não cobre: os mínimos são garantidos por prioridade (essenciais primeiro) e os serviços que não cabem aparecem como **"fora do orçamento"**, com alerta listando o mínimo de cada um.
+- A IA só cita valores em reais que vieram das ferramentas (orçamento, estimativas, verbas, preços de fornecedores) ou do que a pessoa escreveu; frases com outros valores, ou em que a IA "corrige" números anteriores, são removidas pelo servidor (`stripUnbackedAmounts`).
+
+## Lançamento e dados de demonstração (desde 01/12/2026)
+
+- Contas e fornecedores de demonstração (`is_demo`) são removidos por um **administrador real** em Administração → Lançamento ("Remover dados de demonstração", confirmação digitando REMOVER). A remoção é uma transação única, registrada na auditoria, e mantém os dados de pessoas reais.
+- Administradores: um admin pode dar ou tirar o papel de administrador de contas reais e ativas de cliente (Usuários e reclamações). Contas demo e de fornecedor não podem virar administradoras.
+- A faixa "Ambiente de demonstração" só aparece enquanto houver dados demo e nunca com `APP_ENV=production`. As contas demo só aparecem na tela de login com `APP_ENV=development`.
+- Em produção, o seed só roda com `--if-empty` e, num banco vazio, cria apenas categorias e bairros de referência.
+- Limites de tentativas (login, cadastro, IA, uploads, pedidos) ficam no banco (`rate_limits`). Login: 8 por IP+e-mail, 15 por conta (de qualquer IP) e 40 por IP, a cada 15 min.
+- Suspender/reativar (Usuários): vale para qualquer conta, inclusive administradoras, exceto a própria e as anonimizadas. Reativar um fornecedor (Fornecedores → Reativar conta) também reativa a conta do dono se ela estava suspensa.
+
+## Contas: e-mail, senha e exclusão (desde 01/12/2026)
+
+- **Confirmação de e-mail:** ao criar conta (cliente ou fornecedor) a pessoa recebe um código de 6 números, válido por 15 minutos, com 5 tentativas. Enquanto não confirmar, nenhuma área privada abre (`requireUser` → `/confirmar-email`) e pedidos de orçamento são recusados. Reenvio: 1 por minuto e 6 por hora por conta. Antes de confirmar, a pessoa pode corrigir um e-mail digitado errado.
+- A confirmação só é exigida quando o site consegue enviar e-mails (`RESEND_API_KEY` ou `SMTP_URL`). Contas anteriores a 01/12/2026 foram marcadas como confirmadas; contas sem confirmação recebem o código no próximo login.
+- **Esqueci minha senha:** a resposta é sempre a mesma, exista ou não a conta. O link vale 30 minutos, funciona uma vez, só chega a contas ativas e reais e invalida os links anteriores. Ao trocar a senha, todas as sessões são encerradas e a pessoa recebe um aviso de "senha alterada". Limites: 3 pedidos/hora por e-mail e 10/hora por IP.
+- **Minha conta (`/conta`):** correção de nome e celular, consentimento de novidades (revogável), troca de senha (encerra as outras sessões), exportação dos dados em JSON e exclusão da conta.
+- **Exclusão:** pede a senha e a palavra EXCLUIR. Bloqueada se houver reserva ou contratação em andamento (evento futuro ou sem data). Solicitações abertas são canceladas pelas regras normais (a outra parte é avisada). Apaga nome, e-mail, celular, senha, conversas com a IA, notificações, eventos sem solicitação e, para fornecedor, fotos, documento, agenda e contatos do perfil (o perfil sai do catálogo). Mantém, sem identificação, solicitações, propostas, contratações e avaliações. Contas de administrador não se excluem por aqui.
+
+## Privacidade: prazos de guarda (desde 01/12/2026)
+
+| Dado | Prazo |
+|---|---|
+| Planejamento de visitante sem conta (eventos e conversas) | 90 dias sem uso |
+| Sessões | apagadas ao vencer (30 dias) |
+| Códigos e links de e-mail | registros apagados em 30 dias |
+| IP nos registros de auditoria | removido após 12 meses (Marco Civil exige 6) |
+| Negociações de conta excluída | até 5 anos, sem nome nem contato |
+
+Executado por `runRetention()` no máximo uma vez por dia (após uma resposta do site ou pelo `/api/cron/lembretes`). Política completa em `/privacidade`; versão dos termos em `src/lib/legal.ts` (`TERMS_VERSION`).
+
+## Assistente de IA: avaliação das respostas (desde 02/12/2026)
+
+- Abaixo de cada resposta da IA: "Esta resposta ajudou?" (👍 Sim / 👎 Não, com comentário opcional de até 500 caracteres). Só quem conversou avalia (`/api/ai/avaliacao`, mesma origem, 60 avaliações/hora por IP). Pode trocar a avaliação.
+- Cada resposta guarda a `PROMPT_VERSION` que a gerou. Administração → Assistente de IA mostra uso e custo de 30 dias, % de respostas que ajudaram por versão do prompt e as respostas que não ajudaram (pergunta, resposta e comentário, sem nome nem contato).
+- Ciclo de melhoria: ler as respostas mal avaliadas → ajustar `prompts.ts` → nova `PROMPT_VERSION` → avaliação do `docs/PLANO_DE_TESTES.md` §3 → comparar a % por versão.
+- Base legal: legítimo interesse (política de privacidade, versão 2026-12-02).

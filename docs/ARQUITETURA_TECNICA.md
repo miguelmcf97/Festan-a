@@ -142,8 +142,10 @@ Testes locais do caminho com LLM sem chave de API: `node tests/mock-anthropic.mj
 | Enumeração de contas | mesma mensagem para e-mail inexistente e senha errada |
 | Dados pessoais | CPF/CNPJ nunca exibido (mascarado no admin); telefone/e-mail do cliente só para o fornecedor após contratação confirmada (e vice-versa); IA não recebe dados sensíveis |
 | Auditoria | `audit_logs` para login, cadastro, decisões de admin, propostas, aceites, cancelamentos |
-| Consentimento | aceite de termos com data (`lgpd_consent_at`); marketing opcional |
-| Direitos do titular | status `ANONYMIZED` previsto; rotina de anonimização na Fase 2 |
+| Consentimento | aceite de termos com data (`lgpd_consent_at`) e versão (`TERMS_VERSION` no `audit_logs`); 18+ declarado no aceite; marketing opcional e revogável em Minha conta |
+| E-mail | código de 6 dígitos (15 min, 5 tentativas, hash SHA-256) para confirmar o endereço; `requireUser` manda contas não confirmadas para `/confirmar-email` quando há envio configurado; recuperação de senha por link de uso único (30 min, só hash no banco, encerra todas as sessões); links sempre com `APP_URL` (nunca o cabeçalho Host) |
+| Direitos do titular | Minha conta (`/conta`): correção, consentimento, troca de senha, exportação JSON (`/api/conta/exportar`) e exclusão com anonimização (`anonymizeAccount`) |
+| Prazos de guarda | `runRetention()` (1×/dia, após uma resposta ou pelo cron): visitantes 90 dias, sessões vencidas, códigos 30 dias, IP de auditoria após 12 meses |
 | Backups | `pg_dump` diário, 14 dias locais + cópia externa criptografada (rclone) |
 
 ## 7. Infraestrutura na VPS
@@ -154,6 +156,32 @@ Testes locais do caminho com LLM sem chave de API: `node tests/mock-anthropic.mj
 - **Monitoramento:** `/api/health` (app + banco) em serviço de uptime externo; logs JSON com rotação no Docker; alertas de disco/memória do provedor da VPS. Fase 2: Sentry para erros e painel de custo de IA.
 - **SSL e domínio:** certbot no Nginx; redirecionamento 80→443; HSTS.
 - **Regras operacionais:** seed demo é bloqueado com `APP_ENV=production`; nenhuma operação destrutiva em produção sem autorização registrada.
+
+### 7.1 Netlify + Neon: bancos de produção e de prévia (desde 01/12/2026)
+
+- **Produção:** site na Netlify (branch `main`) e banco no Neon. A Netlify roda `npm run build:netlify`: `db:guard check` → migrações → seed só se vazio → `db:guard mark` → build.
+- **Marca de produção:** o build de produção grava `app_meta.environment = production` no banco. Um build de prévia (deploy preview / branch deploy) que encontrar essa marca **para antes de migrar**, com a explicação no log. Exceção consciente: `ALLOW_PREVIEW_ON_PRODUCTION_DB=1` (não recomendado).
+- **Banco das prévias (passo a passo):**
+  1. Neon → projeto do Planfest → Branches → **New branch** `preview`, a partir de `main`, de preferência **schema-only** (sem copiar dados pessoais de produção). Se criar com dados, rode a remoção de dados reais antes de usar.
+  2. Copie a connection string da branch `preview` (com `-pooler` e `sslmode=require`).
+  3. Netlify → Project configuration → Environment variables → `DATABASE_URL` → **Edit** → valores por contexto: *Production* = banco `main`; *Deploy Previews* e *Branch deploys* = branch `preview`. Faça o mesmo com `APP_ENV` (`production` × `staging`).
+  4. Na prévia, o build aplica as migrações do PR na branch `preview` e cria os dados de demonstração se ela estiver vazia. Produção só muda quando o PR é mesclado.
+- **Plano do Neon para produção:** o plano Free funciona, mas o banco hiberna após 5 min sem uso (a 1ª requisição depois disso demora alguns segundos), a restauração cobre só 6 horas e não há SLA. Para divulgar, o recomendado é o **Launch** (cobrado por uso, sem mínimo; restauração de até 7 dias; hibernação pode ser desligada). Região (decisão de 01/12/2026: tudo em São Paulo): banco Neon em `aws-sa-east-1` e funções da Netlify em `gru` (São Paulo). A escolha de região das funções exige plano pago da Netlify; enquanto o site estiver no plano gratuito as funções rodam em Ohio e cada consulta ao banco atravessa o continente.
+- **Conexão:** use a URL com `-pooler` (PgBouncer); `src/server/db/index.ts` já desliga prepared statements nesse caso e abre 1 conexão por função.
+
+### 7.2 Envio de e-mails (código de confirmação e recuperação de senha)
+
+Sem uma destas configurações o site não envia e-mails: a confirmação fica desligada e "Esqueci minha senha" responde normalmente, mas nada chega.
+
+- **Gmail (rápido, sem domínio próprio; até ~500 e-mails/dia):** na conta Google, ative a verificação em duas etapas e crie uma *senha de app* (Conta Google → Segurança → Senhas de app). Na Netlify (contexto Production; repita em Deploy Previews se quiser testar lá): `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_USER=<seu Gmail>`, `SMTP_PASS=<senha de app>` (marcar como secreta). O remetente vira o próprio Gmail.
+- **Domínio próprio (recomendado para divulgar):** registre o domínio (ex.: registro.br), crie conta na Resend, verifique o domínio (registros SPF/DKIM no DNS) e defina `RESEND_API_KEY` (secreta) e `MAIL_FROM=Planfest <nao-responda@seudominio.com.br>`. Sem `MAIL_FROM`, a Resend só entrega no e-mail do dono da conta.
+- **Conferir:** Administração → Lançamento → "Enviar e-mail de teste" mostra o erro do provedor, se houver. Links dos e-mails usam `APP_URL` ou, na Netlify, o endereço principal do site.
+- "Esqueci minha senha" só envia para contas **ativas e reais** (contas demo e suspensas não recebem).
+
+### 7.3 Chave da IA em produção
+
+- Sem `ANTHROPIC_API_KEY` própria, a Netlify injeta a do **AI Gateway** (`ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL`) e o SDK usa sozinho: a IA funciona, mas o custo sai dos **créditos da Netlify** (plano gratuito: 300 créditos/mês, US$ 1 = 180 créditos), os mesmos que pagam os deploys (15 créditos cada). Créditos esgotados param o site.
+- Recomendado ao divulgar: chave própria da Anthropic (console.anthropic.com, créditos pré-pagos e limite de gasto) em `ANTHROPIC_API_KEY` (secreta) na Netlify. Com ela definida, a Netlify deixa de injetar a do gateway.
 
 ## 8. Caminho de escala
 

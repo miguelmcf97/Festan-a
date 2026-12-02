@@ -1,5 +1,5 @@
 "use server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -11,11 +11,17 @@ import { AI_LIMIT_KEY } from "@/server/services/ai-usage";
 import { getT } from "@/server/i18n";
 import { invalidateCatalogCache } from "@/server/services/catalog-cache";
 import { notify, refreshProviderMetrics } from "@/server/services/quotes";
+import { purgeDemoData } from "@/server/services/demo-data";
+import { sendMailDetailed, testMail } from "@/server/email";
+import { rateLimit } from "@/server/security/rate-limit";
 
 const s = z.string().min(1);
 function done(path: string, msg: string): never {
   revalidatePath(path.split("?")[0]);
   redirect(`${path}${path.includes("?") ? "&" : "?"}ok=${encodeURIComponent(msg)}`);
+}
+function fail(path: string, msg: string): never {
+  redirect(`${path}${path.includes("?") ? "&" : "?"}erro=${encodeURIComponent(msg)}`);
 }
 
 export async function providerDecisionAction(fd: FormData) {
@@ -28,6 +34,10 @@ export async function providerDecisionAction(fd: FormData) {
   const back = `/admin/fornecedores?aba=${tab}${order}`;
   const prov = await db.query.providers.findFirst({ where: eq(providers.id, id) });
   if (!prov) done(back, t("Fornecedor não encontrado", "Vendor not found"));
+  if (decision === "VERIFY" && fd.get("conferido") !== "on") {
+    revalidatePath("/admin/fornecedores");
+    redirect(`${back}&erro=${encodeURIComponent(t("Confirme que conferiu o documento e o contato antes de conceder o selo.", "Confirm you checked the document and contact before granting the badge."))}`);
+  }
   const patch: Partial<typeof providers.$inferInsert> = {};
   if (decision === "APPROVE" || decision === "REACTIVATE") patch.status = "APPROVED";
   if (decision === "REJECT") patch.status = "REJECTED";
@@ -35,7 +45,9 @@ export async function providerDecisionAction(fd: FormData) {
   if (decision === "VERIFY") Object.assign(patch, { verification: "VERIFIED", verifiedAt: new Date() });
   if (decision === "UNVERIFY") Object.assign(patch, { verification: "UNVERIFIED", verifiedAt: null });
   await db.update(providers).set(patch).where(eq(providers.id, id));
-  await audit(admin.id, `provider.${decision.toLowerCase()}`, "provider", id);
+  // Reativar o fornecedor também reativa a conta do dono, se ela tiver sido suspensa em Usuários
+  if (decision === "REACTIVATE") await db.update(users).set({ status: "ACTIVE" }).where(and(eq(users.id, prov!.ownerId), eq(users.status, "SUSPENDED")));
+  await audit(admin.id, `provider.${decision.toLowerCase()}`, "provider", id, decision === "VERIFY" ? { checked: true } : undefined);
   const msgs: Record<string, [string, string]> = {
     APPROVE: ["Cadastro aprovado", "Seu perfil já aparece no catálogo e nas recomendações da IA."],
     REJECT: ["Cadastro não aprovado", "Revise seus dados e fale com o suporte."],
@@ -131,6 +143,8 @@ export async function userStatusAction(fd: FormData) {
   const id = s.parse(fd.get("userId"));
   if (id === admin.id) done("/admin/usuarios", "Você não pode alterar a própria conta.");
   const status = z.enum(["ACTIVE", "SUSPENDED"]).parse(fd.get("status"));
+  const target = await db.query.users.findFirst({ where: eq(users.id, id), columns: { status: true } });
+  if (!target || target.status === "ANONYMIZED") fail("/admin/usuarios", "Contas anonimizadas não podem ser reativadas.");
   await db.update(users).set({ status }).where(eq(users.id, id));
   if (status === "SUSPENDED") await db.delete(sessions).where(eq(sessions.userId, id));
   await audit(admin.id, `user.${status.toLowerCase()}`, "user", id);
@@ -146,4 +160,47 @@ export async function complaintAction(fd: FormData) {
   if (c && status !== "IN_REVIEW") await notify(c.reporterId, "COMPLAINT_UPDATE", "Sua reclamação foi analisada", resolution || "Status atualizado.", "/painel");
   await audit(admin.id, `complaint.${status.toLowerCase()}`, "complaint", id);
   done("/admin/usuarios", "Reclamação atualizada.");
+}
+
+/** Dá ou tira o papel de administrador de uma conta real (nunca a própria, nunca contas demo). */
+export async function userRoleAction(fd: FormData) {
+  const admin = await requireUser(["ADMIN"]);
+  const id = s.parse(fd.get("userId"));
+  if (id === admin.id) fail("/admin/usuarios", "Você não pode alterar a própria conta.");
+  const role = z.enum(["ADMIN", "CONSUMER"]).parse(fd.get("role"));
+  const target = await db.query.users.findFirst({ where: eq(users.id, id) });
+  if (!target || target.isDemo || target.status !== "ACTIVE") fail("/admin/usuarios", "Só contas reais e ativas podem virar administradoras.");
+  if (role === "ADMIN" && target.role === "PROVIDER") fail("/admin/usuarios", "Contas de fornecedor não podem ser administradoras. Use uma conta de cliente.");
+  if (role === "CONSUMER" && target.role !== "ADMIN") fail("/admin/usuarios", "Esta conta não é administradora.");
+  await db.update(users).set({ role }).where(eq(users.id, id));
+  await db.delete(sessions).where(eq(sessions.userId, id)); // novo papel vale a partir do próximo login
+  await audit(admin.id, role === "ADMIN" ? "user.grant_admin" : "user.revoke_admin", "user", id);
+  done("/admin/usuarios", role === "ADMIN" ? "Conta promovida a administradora. Ela precisa entrar de novo." : "Acesso de administrador removido.");
+}
+
+/**
+ * Remove todos os dados de demonstração. Só um administrador REAL (não demo) pode executar, e precisa
+ * digitar REMOVER. Irreversível: as contas demo (inclusive admin@planfest.demo) deixam de existir.
+ */
+export async function purgeDemoAction(fd: FormData) {
+  const admin = await requireUser(["ADMIN"]);
+  const me = await db.query.users.findFirst({ where: eq(users.id, admin.id), columns: { isDemo: true } });
+  if (me?.isDemo) fail("/admin/lancamento", "Entre com uma conta de administrador real para remover os dados de demonstração.");
+  if (String(fd.get("confirm") ?? "").trim().toUpperCase() !== "REMOVER") fail("/admin/lancamento", "Digite REMOVER para confirmar.");
+  const result = await purgeDemoData();
+  await audit(admin.id, "demo.purge", "platform", "demo", result);
+  invalidateCatalogCache();
+  revalidatePath("/", "layout");
+  done("/admin/lancamento", `Dados de demonstração removidos: ${result.fornecedores ?? 0} fornecedores e ${result.usuarios ?? 0} contas.`);
+}
+
+/** Envia um e-mail de teste para o próprio administrador e mostra o erro do provedor, se houver. */
+export async function sendTestEmailAction() {
+  const admin = await requireUser(["ADMIN"]);
+  const rl = await rateLimit(`mailtest:${admin.id}`, 5, 15 * 60_000);
+  if (!rl.ok) fail("/admin/lancamento", "Muitos testes seguidos. Aguarde alguns minutos.");
+  const r = await sendMailDetailed(testMail(admin.email));
+  await audit(admin.id, "email.test", "platform", "email", { ok: r.ok });
+  if (!r.ok) fail("/admin/lancamento", `O envio falhou: ${r.error}`);
+  done("/admin/lancamento", `E-mail de teste enviado para ${admin.email}. Confira a caixa de entrada e o spam.`);
 }

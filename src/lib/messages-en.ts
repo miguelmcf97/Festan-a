@@ -46,8 +46,7 @@ const EN: Record<string, string> = {
   "Informe a senha": "Enter your password",
   "Senha com pelo menos 8 caracteres": "Password with at least 8 characters",
   "Telefone com DDD": "Phone number with area code",
-  "É preciso aceitar os termos": "You need to accept the terms",
-  "É preciso aceitar os termos e a política de privacidade": "You need to accept the terms and the privacy policy",
+  "É preciso ter 18 anos ou mais e aceitar os termos de uso": "You must be 18 or older and accept the terms of use",
   "Escolha uma nota de 1 a 5": "Choose a rating from 1 to 5",
   "Documento inválido": "Invalid document number",
   "Dados inválidos": "Invalid data",
@@ -67,6 +66,14 @@ const EN: Record<string, string> = {
   "Serviço adicionado.": "Service added.",
   "Serviço marcado como concluído. O cliente poderá avaliar.": "Service marked as completed. The customer can now leave a review.",
   "Serviço removido.": "Service removed.",
+  "Arquivo removido.": "File removed.",
+  "Só contas reais e ativas podem virar administradoras.": "Only real, active accounts can become administrators.",
+  "Contas de fornecedor não podem ser administradoras. Use uma conta de cliente.": "Vendor accounts cannot be administrators. Use a customer account.",
+  "Esta conta não é administradora.": "This account is not an administrator.",
+  "Conta promovida a administradora. Ela precisa entrar de novo.": "Account promoted to administrator. It must sign in again.",
+  "Acesso de administrador removido.": "Administrator access removed.",
+  "Entre com uma conta de administrador real para remover os dados de demonstração.": "Sign in with a real administrator account to remove the demo data.",
+  "Digite REMOVER para confirmar.": "Type REMOVER to confirm.",
   "Solicitação recusada. O cliente foi avisado.": "Request declined. The customer was notified.",
   "Data bloqueada na agenda.": "Date blocked in the calendar.",
   "Data liberada.": "Date freed up.",
@@ -87,6 +94,11 @@ const EN: Record<string, string> = {
   "Solicitação enviada! O fornecedor vai responder pelo seu painel. Isto ainda não é uma reserva.": "Request sent! The vendor will reply through your dashboard. This is not a reservation yet.",
   "Use uma conta de cliente para pedir orçamentos.": "Use a customer account to request quotes.",
   "Você já tem uma solicitação aberta com este fornecedor para este evento e serviço.": "You already have an open request with this vendor for this event and service.",
+  "Informe a data do evento ou escolha um mês aproximado.": "Enter the event date or choose an approximate month.",
+  "Escolha o mês aproximado do evento.": "Choose the approximate month of the event.",
+  "A data do evento já passou.": "The event date has already passed.",
+  "O mês escolhido já passou.": "The chosen month has already passed.",
+  "Escolha o bairro ou a cidade do evento.": "Choose the event's neighborhood or city.",
   // admin
   "Avaliação publicada.": "Review published.",
   "Avaliação rejeitada.": "Review rejected.",
@@ -98,6 +110,11 @@ const EN: Record<string, string> = {
   "Status atualizado.": "Status updated.",
   "Usuário atualizado.": "User updated.",
   "Você não pode alterar a própria conta.": "You cannot change your own account.",
+  "Contas anonimizadas não podem ser reativadas.": "Anonymized accounts can't be reactivated.",
+  // contas, e-mail e LGPD
+  "Confirme seu e-mail para pedir orçamentos. Use o aviso no topo da página para digitar o código.": "Confirm your email to request quotes. Use the notice at the top of the page to enter the code.",
+  "Senha alterada. Entre com a nova senha.": "Password changed. Sign in with the new password.",
+  "Sua conta foi excluída. Obrigado por ter usado o Planfest.": "Your account was deleted. Thank you for using Planfest.",
 };
 
 /** Traduz uma mensagem de retorno; se não houver tradução, devolve o texto original. */

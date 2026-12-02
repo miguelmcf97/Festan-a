@@ -89,3 +89,55 @@ Cada nova versão de prompt (`PROMPT_VERSION`) roda o conjunto inteiro antes de 
 - 8 entrevistas moderadas com pais/mães organizando festas na RM (teste da jornada com o protótipo).
 - 8 entrevistas com fornecedores (cadastro, resposta a pedido, proposta).
 - Métricas de sucesso do piloto em `ESTRATEGIA_DE_GO_TO_MARKET.md` §4.
+
+
+## Teste de usabilidade de 28/11/2026 — correções (29/11/2026)
+
+- Unitários: `tests/qa-2026-11-28.test.ts` (leitura tolerante dos dados do evento, extração da mensagem do teste, última mensagem sem oferta, dia da semana × data, pluralização).
+- E2E dos critérios de aceite: `python3 tests/e2e_qa_2026_11_28.py` (servidor rodando + `npm run db:seed`), cobre os 20 itens.
+- Causa do item 1 reproduzida com um simulador da API: (a) a chamada `montar_planejamento` da 1ª mensagem era cortada por `max_tokens = 900`, nada era gravado e o motor devolvia a frase genérica "Atualizei seu planejamento"; (b) um campo fora do formato (data "14/03", convidados "80", preferências em texto) fazia o zod rejeitar a chamada inteira. Correções: 2048 tokens com nova tentativa em 4096; leitura campo a campo; rede de segurança por regras quando a IA não registra nada; frase genérica removida (sem mudança e sem texto = falha que não conta no limite).
+- Prompt `planner-v1.3.0`: rodar a avaliação da §3 com a chave real antes de promover para produção.
+
+## Cadastro do fornecedor — 30/11/2026
+
+- Unitários: `tests/locations.test.ts` (município do RJ com/sem UF, outros estados recusados, município inexistente, sugestões só do RJ, bairro).
+- E2E: `GEOCODER=off python3 tests/e2e_cadastro_2026_11_30.py` (servidor + seed): erro no cadastro mantém dados, fotos e documento; município inexistente; sugestões só do RJ; cadastro com 2 fotos + documento; perfil com erro mantém edições; município de outro estado recusado (Chapecó - SC); bairro livre em município do interior (Itaipava, Petrópolis); filtro do cliente sem locais digitados; cadastro de cliente com erro mantém dados.
+
+## 2º teste de usabilidade — correções (01/12/2026)
+
+- Unitários: `tests/budget-allocation.test.ts` (verba ≥ mínimo, reserva, fora do orçamento), `tests/locations.test.ts` (bairro com erro de digitação), `tests/qa-2026-11-28.test.ts` (valores inventados e autocorreção da IA removidos).
+- E2E com IA lenta simulada: `PORT=4012 node tests/mock-anthropic-lento.mjs` + servidor com `AI_PROVIDER=anthropic ANTHROPIC_API_KEY=teste ANTHROPIC_BASE_URL=http://localhost:4012`, depois `python3 tests/e2e_qa2_2026_11_30.py`: contador no envio, indicador de carregamento, plano antes do texto final, valor inventado removido, verba ≥ mínimo, seleção e saldo mantidos no login, admin em /seja-fornecedor, visitantes na métrica, "Verificar" bloqueado, sem WhatsApp, bairro com erro de digitação, pagamento para o fornecedor.
+- Prompt `planner-v1.4.0`: rodar a avaliação da §3 com a chave real antes de promover para produção.
+
+## Segurança — revisão de 01/12/2026
+
+`python3 tests/security_test.py` (servidor com `npm run build && npm start`, seed recém-rodado e `APP_ENV=staging`) — 46 verificações:
+- cabeçalhos (CSP, HSTS, X-Frame-Options, nosniff, Referrer-Policy) e cookie de sessão HttpOnly/Secure/SameSite=Lax;
+- rotas privadas sem login, papel errado e acesso a registros de outra pessoa (IDOR) → 404/redirecionamento;
+- uploads maliciosos (HTML disfarçado de JPG, SVG com script, arquivo grande, papel errado) e documento nunca público;
+- XSS armazenado, injeção de SQL (busca pública e do admin), redirecionamento aberto no login (`//`, `/\`, tabulação, URL absoluta);
+- força bruta no login trocando o `X-Forwarded-For` a cada tentativa; credenciais demo fora da tela de login;
+- CPF/CNPJ fora das páginas públicas; `/api/cron` sem segredo e `/api/health` sem detalhes de infraestrutura;
+- `/conta`, `/confirmar-email` e `/api/conta/exportar` sem login; token de redefinição inventado; página de redefinição sem Referer.
+
+Também: `npm audit --omit=dev` (0 vulnerabilidades nas dependências do site; as 4 restantes são do `drizzle-kit`, ferramenta de desenvolvimento), busca de segredos no histórico do git (nenhum) e auditoria automática das Server Actions (todas as privadas exigem login e filtram pelo dono).
+
+Roteiro de lançamento: `python3 tests/e2e_lancamento.py` (conta real vira admin, remoção dos dados demo, site limpo).
+
+## Contas, e-mail e LGPD — 01/12/2026
+
+`python3 tests/e2e_conta_2026_12_01.py` — servidor com `APP_ENV=staging GEOCODER=off AI_PROVIDER=demo-rules MAIL_OUTBOX_DIR=/tmp/planfest-outbox APP_URL=http://localhost:3000 npm start` e seed recém-rodado (os e-mails viram arquivos .json na pasta). Cobre:
+- cadastro → código por e-mail → área privada bloqueada até confirmar; código errado (tentativas restantes); reenvio limitado; correção do e-mail digitado errado;
+- "Esqueci minha senha": mesma resposta com e sem conta, link de uso único, senhas diferentes recusadas, sessões encerradas, aviso de senha alterada, senha antiga recusada;
+- conta antiga sem confirmação recebe o código no login; cadastro de fornecedor também passa pelo código;
+- Minha conta: correção, consentimento, troca de senha exige a atual, exportação JSON sem hash, exclusão (EXCLUIR + senha) com anonimização;
+- administrador suspenso reativado em Usuários; lista de Lançamento; termos e política novos.
+
+`tests/email.test.ts` (unitário): modelos de e-mail escapam o nome, link correto e `APP_URL` obrigatório em produção.
+`scripts/db-guard.ts`: testado com `CONTEXT=deploy-preview` contra banco marcado (build interrompido), sem marca (segue) e com `ALLOW_PREVIEW_ON_PRODUCTION_DB=1` (segue com aviso).
+
+As suítes anteriores (`e2e.py`, `e2e_qa_2026_11_28.py`, `e2e_cadastro_2026_11_30.py`, `e2e_qa2_2026_11_30.py`, `e2e_lancamento.py`) rodam com `APP_ENV=staging` e sem `MAIL_OUTBOX_DIR` (envio desligado → cadastro vai direto ao painel).
+
+## Avaliação das respostas da IA — 02/12/2026
+
+`python3 tests/e2e_ia_avaliacao_2026_12_02.py` (servidor com `APP_ENV=staging AI_PROVIDER=demo-rules`, seed recém-rodado): botão "Esta resposta ajudou?", comentário gravado com a versão do prompt, avaliação mantida ao reabrir, outra pessoa e outra origem recusadas (404/403) e a tela Administração → Assistente de IA.

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { Button, EmptyState, PageTitle } from "@/components/ui";
@@ -27,6 +26,8 @@ const TITLE_EN: Record<string, string> = {
   BOOKING_CONFIRMED: "Booking confirmed",
   BOOKING_RELEASED: "The vendor did not confirm the reservation",
   BOOKING_COMPLETED: "How was the service?",
+  BOOKING_REMINDER: "Reminder: confirm the reservation",
+  BOOKING_OVERDUE: "The vendor has not confirmed yet",
   PROVIDER_PENDING: "New vendor waiting for approval",
   PROVIDER_APPROVE: "Sign-up approved",
   PROVIDER_REJECT: "Sign-up not approved",
@@ -53,11 +54,12 @@ export default async function Notificacoes() {
         <ul className="divide-y divide-line rounded-2xl border border-line">
           {list.map((n) => (
             <li key={n.id} className={n.readAt ? "" : "bg-pitanga-soft/40"}>
-              <Link href={n.link ?? "#"} className="block p-4 hover:bg-surface">
+              {/* <a> (sem pré-carregamento): abrir marca como lida e leva ao item vinculado */}
+              <a href={`/notificacoes/${n.id}`} className="block p-4 hover:bg-surface">
                 <p className="font-semibold">{!n.readAt && <span className="mr-2 inline-block size-2 rounded-full bg-pitanga" aria-label={t("Não lida", "Unread")} />}{lang === "en" ? (TITLE_EN[n.type] ?? n.title) : n.title}</p>
                 <p className="text-sm text-ink-soft">{n.body}</p>
                 <p className="mt-1 text-xs text-ink-soft">{formatDateTime(n.createdAt, lang)}</p>
-              </Link>
+              </a>
             </li>
           ))}
         </ul>

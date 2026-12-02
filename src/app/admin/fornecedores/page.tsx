@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { asc, desc } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { FileText } from "lucide-react";
+import { ConfirmSubmit } from "@/components/confirm-submit";
+import { isValidCNPJ, isValidCPF } from "@/lib/br-docs";
 import { Flash } from "@/components/status";
 import { Badge, Button, DemoBadge, EmptyState, PageTitle } from "@/components/ui";
 import { formatDate, maskDocument } from "@/lib/format";
 import { categoryName, type T } from "@/lib/i18n";
 import { db } from "@/server/db";
-import { providers } from "@/server/db/schema";
+import { providerMedia, providers } from "@/server/db/schema";
 import { getT } from "@/server/i18n";
 import { providerDecisionAction } from "../actions";
 
@@ -20,7 +23,7 @@ type TabKey = "aprovar" | "verificar" | "verificados" | "outros";
 
 async function load(newestFirst: boolean) {
   return db.query.providers.findMany({
-    with: { location: true, categories: { with: { category: true } }, owner: { columns: { email: true } } },
+    with: { location: true, categories: { with: { category: true } }, owner: { columns: { email: true, status: true } } },
     orderBy: newestFirst ? desc(providers.createdAt) : asc(providers.createdAt),
   });
 }
@@ -40,7 +43,7 @@ const TABS: { key: TabKey; pt: string; en: string; hintPt: string; hintEn: strin
     en: "Verify",
     hintPt: "Aprovados sem selo. Conceda o selo só depois de conferir documento e contato.",
     hintEn: "Approved, without the badge. Grant it only after checking the ID document and contact.",
-    match: (p) => p.status === "APPROVED" && p.verification !== "VERIFIED",
+    match: (p) => p.status === "APPROVED" && p.owner.status === "ACTIVE" && p.verification !== "VERIFIED",
   },
   {
     key: "verificados",
@@ -48,15 +51,15 @@ const TABS: { key: TabKey; pt: string; en: string; hintPt: string; hintEn: strin
     en: "Remove badge",
     hintPt: "Fornecedores com selo de verificado. Remova o selo se os dados deixarem de ser válidos.",
     hintEn: "Vendors with the verified badge. Remove it if their details are no longer valid.",
-    match: (p) => p.status === "APPROVED" && p.verification === "VERIFIED",
+    match: (p) => p.status === "APPROVED" && p.owner.status === "ACTIVE" && p.verification === "VERIFIED",
   },
   {
     key: "outros",
     pt: "Suspensos e rejeitados",
     en: "Suspended and rejected",
-    hintPt: "Cadastros fora do catálogo. Reative quando o problema for resolvido.",
-    hintEn: "Profiles hidden from the catalog. Reactivate once the issue is solved.",
-    match: (p) => p.status === "SUSPENDED" || p.status === "REJECTED",
+    hintPt: "Cadastros fora do catálogo (fornecedor suspenso/rejeitado ou conta do usuário suspensa). Reative quando o problema for resolvido.",
+    hintEn: "Profiles hidden from the catalog (vendor suspended/rejected or user account suspended). Reactivate once the issue is solved.",
+    match: (p) => p.status === "SUSPENDED" || p.status === "REJECTED" || (p.status === "APPROVED" && p.owner.status !== "ACTIVE"),
   },
 ];
 
@@ -67,6 +70,16 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
   const all = await load(newestFirst);
   const tab = TABS.find((x) => x.key === sp.aba) ?? TABS[0];
   const list = all.filter(tab.match);
+  // Documentos enviados pelos fornecedores desta aba (sem os bytes)
+  const docs = list.length
+    ? await db
+        .select({ id: providerMedia.id, providerId: providerMedia.providerId, fileName: providerMedia.fileName, contentType: providerMedia.contentType, createdAt: providerMedia.createdAt })
+        .from(providerMedia)
+        .where(and(eq(providerMedia.kind, "DOCUMENT"), inArray(providerMedia.providerId, list.map((p) => p.id))))
+        .orderBy(asc(providerMedia.createdAt))
+    : [];
+  const docsBy = new Map<string, typeof docs>();
+  for (const d of docs) docsBy.set(d.providerId, [...(docsBy.get(d.providerId) ?? []), d]);
   const orderQs = newestFirst ? "&ordem=recentes" : "";
   const now = Date.now();
 
@@ -141,23 +154,50 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-semibold">
-                        {p.status === "APPROVED" ? <Link href={`/fornecedores/${p.slug}`} className="hover:underline">{p.tradeName}</Link> : p.tradeName}
+                        {p.status === "APPROVED" && p.owner.status === "ACTIVE" ? <Link href={`/fornecedores/${p.slug}`} className="hover:underline">{p.tradeName}</Link> : p.tradeName}
                       </p>
                       <p className="text-ink-soft">
                         {p.categories.map((c) => categoryName(c.category, lang)).join(", ") || t("sem categoria", "no category")} · {p.location.name}
                       </p>
-                      <p className="text-xs text-ink-soft">{p.docType} {maskDocument(p.document)} · {p.owner.email} · {p.phone}</p>
+                      <p className="text-xs text-ink-soft">
+                        {p.docType} {maskDocument(p.document)}{" "}
+                        {(p.docType === "CPF" ? isValidCPF(p.document) : isValidCNPJ(p.document)) ? (
+                          <span className="text-folha">({t("dígitos verificadores válidos", "valid check digits")})</span>
+                        ) : (
+                          <span className="text-pitanga-dark">({t("dígitos verificadores inválidos", "invalid check digits")})</span>
+                        )}{" "}
+                        · {p.owner.email} · {p.phone}
+                      </p>
+                      {(tab.key === "verificar" || tab.key === "aprovar" || tab.key === "verificados") && (
+                        <div className="mt-1.5 text-xs">
+                          {docsBy.get(p.id)?.length ? (
+                            <ul className="flex flex-wrap gap-2">
+                              {docsBy.get(p.id)!.map((d, i) => (
+                                <li key={d.id}>
+                                  <a href={`/api/midia/${d.id}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 font-semibold hover:border-ink">
+                                    <FileText className="size-3.5" aria-hidden />
+                                    {t("Abrir documento", "Open document")} {docsBy.get(p.id)!.length > 1 ? i + 1 : ""} <span className="font-normal text-ink-soft">({d.contentType === "application/pdf" ? "PDF" : t("imagem", "image")} · {formatDate(d.createdAt, lang)})</span>
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="font-medium text-[#8a5a00]">{t("Nenhum documento enviado. Peça ao fornecedor para enviar em Perfil → Documento para o selo.", "No document uploaded. Ask the vendor to upload it under Profile → Document for the badge.")}</span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1.5">
                         <Badge tone={STATUS[p.status].tone}>{STATUS[p.status].label}</Badge>
                         <Badge tone={p.verification === "VERIFIED" ? "green" : "neutral"}>{p.verification === "VERIFIED" ? t("Verificado", "Verified") : t("Não verificado", "Not verified")}</Badge>
+                        {p.owner.status !== "ACTIVE" && <Badge tone="red">{t("Conta do usuário suspensa — fora do catálogo", "User account suspended — hidden from catalog")}</Badge>}
                         {p.isDemo && <DemoBadge />}
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap justify-end gap-2">
-                        <Actions p={p} tab={tab.key} newestFirst={newestFirst} t={t} />
+                        <Actions p={p} tab={tab.key} newestFirst={newestFirst} t={t} hasDoc={Boolean(docsBy.get(p.id)?.length)} />
                       </div>
                     </td>
                   </tr>
@@ -171,7 +211,7 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
   );
 }
 
-function Actions({ p, tab, newestFirst, t }: { p: Row; tab: TabKey; newestFirst: boolean; t: T }) {
+function Actions({ p, tab, newestFirst, t, hasDoc }: { p: Row; tab: TabKey; newestFirst: boolean; t: T; hasDoc: boolean }) {
   const Act = ({ decision, label, variant = "outline" }: { decision: string; label: string; variant?: "outline" | "success" | "ghost" | "dark" }) => (
     <form action={providerDecisionAction}>
       <input type="hidden" name="providerId" value={p.id} />
@@ -188,13 +228,26 @@ function Actions({ p, tab, newestFirst, t }: { p: Row; tab: TabKey; newestFirst:
         <Act decision="REJECT" label={t("Rejeitar", "Reject")} variant="ghost" />
       </>
     );
+  if (p.status === "APPROVED" && p.owner.status === "SUSPENDED") return <Act decision="REACTIVATE" label={t("Reativar conta", "Reactivate account")} />;
   if (p.status === "APPROVED")
     return (
       <>
         {p.verification === "VERIFIED" ? (
           <Act decision="UNVERIFY" label={t("Remover selo", "Remove badge")} variant="outline" />
         ) : (
-          <Act decision="VERIFY" label={t("Verificar", "Verify")} variant="dark" />
+          // O selo só sai depois de o admin declarar que conferiu documento e contato
+          <form action={providerDecisionAction} className="flex flex-col items-end gap-1">
+            <input type="hidden" name="providerId" value={p.id} />
+            <input type="hidden" name="decision" value="VERIFY" />
+            <input type="hidden" name="aba" value={tab} />
+            {newestFirst && <input type="hidden" name="ordem" value="recentes" />}
+            <ConfirmSubmit
+              name="conferido"
+              label={hasDoc ? t("Conferi o documento enviado e o contato", "I checked the uploaded document and contact") : t("Conferi documento e contato por outro meio", "I checked ID and contact by other means")}
+              button={t("Verificar", "Verify")}
+              ariaLabel={`${t("Verificar", "Verify")}: ${p.tradeName}`}
+            />
+          </form>
         )}
         <Act decision="SUSPEND" label={t("Suspender", "Suspend")} variant="ghost" />
       </>

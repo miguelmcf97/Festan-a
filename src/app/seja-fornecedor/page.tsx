@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { BadgeCheck, CalendarDays, Sparkles, Wallet } from "lucide-react";
 import { getCurrentUser } from "@/server/auth";
 import { myProvider } from "@/server/services/providers";
-import { listActiveCategories, listLocations } from "@/server/services/search";
+import { listActiveCategories } from "@/server/services/search";
 import { ProviderSignupForm } from "./signup-form";
 import { getT } from "@/server/i18n";
 
@@ -14,8 +14,12 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function SejaFornecedor() {
   const user = await getCurrentUser();
-  if (user?.role === "PROVIDER" && (await myProvider(user.id))) redirect("/fornecedor");
-  const [cats, locs] = await Promise.all([listActiveCategories(), listLocations()]);
+  const prov = user?.role === "PROVIDER" ? await myProvider(user.id) : null;
+  // Logo após o cadastro, o Next recarrega esta página (o cookie de sessão acabou de ser criado).
+  // Nos primeiros minutos não redirecionamos, para o formulário terminar de enviar as fotos e o documento;
+  // ele mesmo leva ao painel ao final.
+  if (prov && Date.now() - prov.createdAt.getTime() > 10 * 60_000) redirect("/fornecedor");
+  const cats = await listActiveCategories();
   const { t } = await getT();
   return (
     <div className="mx-auto max-w-6xl px-4 pt-10">
@@ -39,11 +43,14 @@ export default async function SejaFornecedor() {
         </div>
         <div className="rounded-3xl border border-line p-6 sm:p-8">
           {user && user.role !== "PROVIDER" ? (
-            <p className="text-ink-soft">{t("Você está conectado com uma conta de cliente. Para cadastrar uma empresa, saia e use outro e-mail.", "You are signed in with a customer account. To register a business, sign out and use another email.")}</p>
+            <p className="text-ink-soft">
+              {user.role === "ADMIN"
+                ? t("Você está conectado como administrador. Para testar o cadastro de fornecedor, saia e use outro e-mail.", "You are signed in as an administrator. To test the vendor sign-up, sign out and use another email.")
+                : t("Você está conectado com uma conta de cliente. Para cadastrar uma empresa, saia e use outro e-mail.", "You are signed in with a customer account. To register a business, sign out and use another email.")}
+            </p>
           ) : (
             <ProviderSignupForm
               categories={cats.map((c) => ({ id: c.id, slug: c.slug, name: c.name, group: c.group }))}
-              locations={locs.map((l) => ({ id: l.id, label: l.city === "Rio de Janeiro" ? `${l.name} (Rio)` : `${l.name} (${l.city})` }))}
               loggedIn={Boolean(user)}
             />
           )}

@@ -1,18 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { and, eq } from "drizzle-orm";
-import { CalendarDays } from "lucide-react";
+import { and, asc, eq } from "drizzle-orm";
+import { CalendarDays, FileText } from "lucide-react";
+import { MediaUploader } from "@/components/media-uploader";
+import { StatefulForm } from "@/components/stateful-form";
+import { LocationFields } from "@/components/location-fields";
+import { locationToInputs } from "@/server/services/locations";
 import { Flash } from "@/components/status";
 import { Alert, Button, Field, Input, LinkButton, Panel, Select, Textarea } from "@/components/ui";
 import { formatRange } from "@/lib/format";
 import { categoryName, groupName } from "@/lib/i18n";
 import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
-import { services } from "@/server/db/schema";
+import { providerMedia, services } from "@/server/db/schema";
 import { getT } from "@/server/i18n";
-import { myProvider } from "@/server/services/providers";
-import { listActiveCategories, listLocations } from "@/server/services/search";
-import { addServiceAction, removeServiceAction, updateProfileAction } from "../actions";
+import { mediaUrl } from "@/server/services/media";
+import { MAX_PROVIDER_CATEGORIES, MAX_PROVIDER_PHOTOS, myProvider } from "@/server/services/providers";
+import { listActiveCategories } from "@/server/services/search";
+import { addServiceAction, removeMediaAction, removeServiceAction, updateProfileAction } from "../actions";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -24,13 +29,22 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
   const p = await myProvider(user.id);
   if (!p) return null;
   const { lang, t } = await getT();
-  const [cats, locs, svcs] = await Promise.all([
+  const locIn = locationToInputs(p.location);
+  const [cats, svcs, media] = await Promise.all([
     listActiveCategories(),
-    listLocations(),
     db.query.services.findMany({ where: and(eq(services.providerId, p.id), eq(services.active, true)), with: { category: true } }),
+    // sem os bytes: só o necessário para listar
+    db
+      .select({ id: providerMedia.id, kind: providerMedia.kind, fileName: providerMedia.fileName, size: providerMedia.size, contentType: providerMedia.contentType })
+      .from(providerMedia)
+      .where(eq(providerMedia.providerId, p.id))
+      .orderBy(asc(providerMedia.sortOrder)),
   ]);
   const sp = await searchParams;
-  const current = p.categories[0]?.category ?? null;
+  const mine = p.categories.map((c) => c.category);
+  const mineIds = new Set(mine.map((c) => c.id));
+  const photos = media.filter((m) => m.kind === "PHOTO");
+  const docs = media.filter((m) => m.kind === "DOCUMENT");
   const groups = [...new Set(cats.map((c) => c.group))];
   const reais = (c: number | null) => (c != null ? String(c / 100) : "");
 
@@ -51,18 +65,14 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
 
       <Panel>
         <h2 className="text-xl font-bold">{t("Dados da empresa", "Business details")}</h2>
-        <form action={updateProfileAction} className="mt-4 grid gap-4 sm:grid-cols-2">
+        {/* KeepForm: se o servidor recusar (ex.: cidade não encontrada), o que foi digitado continua no formulário */}
+        <StatefulForm action={updateProfileAction} className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field label={t("Nome fantasia", "Business name")} htmlFor="tn"><Input id="tn" name="tradeName" defaultValue={p.tradeName} required /></Field>
           <Field label={t("Frase curta", "Short tagline")} htmlFor="sp"><Input id="sp" name="shortPitch" defaultValue={p.shortPitch ?? ""} maxLength={120} /></Field>
           <div className="sm:col-span-2"><Field label={t("Descrição", "Description")} htmlFor="ds"><Textarea id="ds" name="description" defaultValue={p.description} required rows={5} /></Field></div>
           <Field label={t("Telefone", "Phone")} htmlFor="ph"><Input id="ph" name="phone" defaultValue={p.phone} required /></Field>
-          <Field label="WhatsApp" htmlFor="wa"><Input id="wa" name="whatsapp" defaultValue={p.whatsapp ?? ""} /></Field>
           <Field label={t("E-mail comercial", "Business email")} htmlFor="em"><Input id="em" name="email" type="email" defaultValue={p.email} required /></Field>
-          <Field label={t("Bairro base", "Base neighborhood")} htmlFor="lc">
-            <Select id="lc" name="locationId" defaultValue={p.locationId}>
-              {locs.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.city})</option>)}
-            </Select>
-          </Field>
+          <LocationFields defaultNeighborhood={locIn.neighborhood} defaultCity={locIn.city} />
           <Field label={t("Raio de atendimento (km)", "Service radius (km)")} htmlFor="rk"><Input id="rk" name="serviceRadiusKm" type="number" min={1} max={150} defaultValue={p.serviceRadiusKm} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t("Mín. convidados", "Min. guests")} htmlFor="mg"><Input id="mg" name="minGuests" type="number" min={0} defaultValue={p.minGuests ?? ""} /></Field>
@@ -74,11 +84,11 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
           </div>
           <Field label={t("Observação de preço", "Price note")} htmlFor="pn" hint={t("Ex.: pacote 4h, por pessoa…", "E.g. 4-hour package, per person…")}><Input id="pn" name="priceNote" defaultValue={p.priceNote ?? ""} /></Field>
           <fieldset className="sm:col-span-2">
-            <legend className="text-sm font-semibold">{t("Categoria do seu serviço", "Your service category")}</legend>
+            <legend className="text-sm font-semibold">{t("Categorias do seu serviço", "Your service categories")}</legend>
             <p className="text-xs text-ink-soft">
               {t(
-                "Cada fornecedor atua em uma categoria. Se você trocar, os serviços da categoria anterior saem do ar.",
-                "Each vendor works in one category. If you change it, services from the previous category are taken down.",
+                `Marque de 1 a ${MAX_PROVIDER_CATEGORIES} categorias. Se desmarcar uma, os serviços dela saem do ar.`,
+                `Tick 1 to ${MAX_PROVIDER_CATEGORIES} categories. If you untick one, its services are taken down.`,
               )}
             </p>
             <div className="mt-2 grid gap-4 sm:grid-cols-2">
@@ -87,7 +97,7 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
                   <p className="text-xs font-semibold text-ink-soft">{groupName(g, lang)}</p>
                   {cats.filter((c) => c.group === g).map((c) => (
                     <label key={c.id} className="mt-1 flex items-center gap-2 text-sm">
-                      <input type="radio" name="categoryId" value={c.id} defaultChecked={current?.id === c.id} required className="accent-pitanga" />
+                      <input type="checkbox" name="categoryId" value={c.id} defaultChecked={mineIds.has(c.id)} className="accent-pitanga" />
                       {categoryName(c, lang)}
                     </label>
                   ))}
@@ -96,13 +106,65 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
             </div>
           </fieldset>
           <div className="sm:col-span-2"><Button>{t("Salvar perfil", "Save profile")}</Button></div>
-        </form>
+        </StatefulForm>
+      </Panel>
+
+      <Panel className="mt-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">{t("Fotos", "Photos")}</h2>
+            <p className="text-sm text-ink-soft">{t(`Até ${MAX_PROVIDER_PHOTOS} fotos do seu trabalho. A primeira vira a capa do card no catálogo.`, `Up to ${MAX_PROVIDER_PHOTOS} photos of your work. The first one becomes the cover of your catalog card.`)}</p>
+          </div>
+          <MediaUploader kind="PHOTO" disabled={photos.length >= MAX_PROVIDER_PHOTOS} label={t("Enviar fotos", "Upload photos")} hint={t(`${photos.length} de ${MAX_PROVIDER_PHOTOS} · JPG, PNG ou WebP`, `${photos.length} of ${MAX_PROVIDER_PHOTOS} · JPG, PNG or WebP`)} />
+        </div>
+        {photos.length === 0 ? (
+          <p className="mt-3 rounded-xl border border-dashed border-line p-4 text-sm text-ink-soft">{t("Nenhuma foto ainda. Perfis com fotos recebem mais pedidos.", "No photos yet. Profiles with photos get more requests.")}</p>
+        ) : (
+          <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {photos.map((m, i) => (
+              <li key={m.id} className="overflow-hidden rounded-xl border border-line">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={mediaUrl(m.id)} alt={t(`Foto ${i + 1} de ${p.tradeName}`, `Photo ${i + 1} of ${p.tradeName}`)} className="aspect-[4/3] w-full object-cover" />
+                <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
+                  <span className="text-ink-soft">{i === 0 ? t("Capa", "Cover") : `#${i + 1}`}</span>
+                  <form action={removeMediaAction}><input type="hidden" name="mediaId" value={m.id} /><button className="font-semibold text-ink-soft hover:text-pitanga">{t("Remover", "Remove")}</button></form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+
+      <Panel className="mt-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">{t("Documento para o selo de verificado", "Document for the verified badge")}</h2>
+            <p className="text-sm text-ink-soft">
+              {t(
+                "Envie o cartão CNPJ ou um documento com foto do responsável. Só a equipe Planfest vê este arquivo; ele nunca aparece no perfil público.",
+                "Upload your CNPJ card or an ID with a photo of the person in charge. Only the Planfest team sees this file; it never appears on your public profile.",
+              )}
+            </p>
+          </div>
+          <MediaUploader kind="DOCUMENT" disabled={docs.length >= 3} label={t("Enviar documento", "Upload document")} hint={t("PDF, JPG ou PNG, até 5 MB", "PDF, JPG or PNG, up to 5 MB")} />
+        </div>
+        {docs.length > 0 && (
+          <ul className="mt-3 divide-y divide-line rounded-xl border border-line">
+            {docs.map((m) => (
+              <li key={m.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                <a href={mediaUrl(m.id)} target="_blank" rel="noopener" className="inline-flex items-center gap-2 font-medium hover:underline"><FileText className="size-4" aria-hidden />{m.fileName ?? t("Documento", "Document")}</a>
+                <form action={removeMediaAction}><input type="hidden" name="mediaId" value={m.id} /><button className="text-xs font-semibold text-ink-soft hover:text-pitanga">{t("Remover", "Remove")}</button></form>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-2 text-xs text-ink-soft">{p.verification === "VERIFIED" ? t("Seu perfil já tem o selo de verificado.", "Your profile already has the verified badge.") : t("A equipe confere o documento e o contato antes de conceder o selo.", "The team checks the document and contact details before granting the badge.")}</p>
       </Panel>
 
       <Panel className="mt-6">
         <h2 className="text-xl font-bold">{t("Serviços e produtos", "Services and products")}</h2>
-        {current ? (
-          <p className="text-sm text-ink-soft">{t("Todos os serviços ficam na sua categoria:", "All services belong to your category:")} <strong className="text-ink">{categoryName(current, lang)}</strong></p>
+        {mine.length ? (
+          <p className="text-sm text-ink-soft">{t("Suas categorias:", "Your categories:")} <strong className="text-ink">{mine.map((c) => categoryName(c, lang)).join(", ")}</strong></p>
         ) : (
           <div className="mt-2"><Alert tone="warn">{t("Escolha a categoria do seu serviço no perfil antes de cadastrar serviços.", "Choose your service category in the profile before adding services.")}</Alert></div>
         )}
@@ -112,14 +174,24 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
               <div>
                 <p className="font-semibold">{s.name}</p>
-                <p className="text-sm text-ink-soft">{s.priceType === "ON_REQUEST" ? t("sob consulta", "on request") : formatRange(s.priceMin, s.priceMax, lang)}</p>
+                <p className="text-sm text-ink-soft">{categoryName(s.category, lang)} · {s.priceType === "ON_REQUEST" ? t("sob consulta", "on request") : formatRange(s.priceMin, s.priceMax, lang)}</p>
               </div>
               <form action={removeServiceAction}><input type="hidden" name="serviceId" value={s.id} /><Button size="sm" variant="ghost">{t("Remover", "Remove")}</Button></form>
             </li>
           ))}
         </ul>
-        {current && (
+        {mine.length > 0 && (
           <form action={addServiceAction} className="mt-4 grid gap-3 rounded-xl bg-surface p-4 sm:grid-cols-2">
+            {mine.length > 1 && (
+              <div className="sm:col-span-2">
+                <Field label={t("Categoria", "Category")} htmlFor="scat">
+                  <Select id="scat" name="categoryId" required defaultValue="">
+                    <option value="" disabled>{t("Escolha…", "Choose…")}</option>
+                    {mine.map((c) => <option key={c.id} value={c.id}>{categoryName(c, lang)}</option>)}
+                  </Select>
+                </Field>
+              </div>
+            )}
             <Field label={t("Nome", "Name")} htmlFor="sn"><Input id="sn" name="name" required placeholder={t("Ex.: Pacote festa infantil 4h", "E.g. 4-hour kids' party package")} /></Field>
             <Field label={t("Tipo", "Type")} htmlFor="sk"><Select id="sk" name="kind"><option value="SERVICE">{t("Serviço", "Service")}</option><option value="PRODUCT">{t("Produto", "Product")}</option></Select></Field>
             <Field label={t("Preço", "Price")} htmlFor="st">

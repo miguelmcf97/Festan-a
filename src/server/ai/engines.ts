@@ -9,6 +9,8 @@ export type EngineEvents = {
   onStatus?: (code: string) => void;
   onText?: (delta: string) => void;
   onReset?: () => void; // texto transmitido não era a resposta final (veio antes de ferramentas)
+  /** Planejamento e evento atualizados, enviados assim que as ferramentas terminam (antes do texto final). */
+  onPlan?: (data: { plan: unknown; event: unknown }) => void;
 };
 export type EngineRun = {
   system: { cached: string; dynamic: string };
@@ -19,10 +21,13 @@ export type EngineRun = {
   events?: EngineEvents;
 };
 export type EngineResult = {
+  /** Resposta final. Vazia quando o modelo não chegou a escrever (o agente decide o que mostrar). */
   text: string;
   inputTokens: number;
   outputTokens: number;
   toolCalls: { name: string; input: unknown; result: unknown }[];
+  /** O modelo parou antes de terminar (ex.: resposta cortada). */
+  incomplete?: boolean;
   timings?: { llmMs: number; toolsMs: number; rounds: number };
 };
 
@@ -51,6 +56,11 @@ export function costMicroUsd(model: string, inTok: number, outTok: number) {
 }
 
 const MAX_TOOL_ROUNDS = 6;
+// A 1ª mensagem costuma ser a mais longa (evento + planejamento completo numa chamada).
+// Com 900 tokens a chamada de ferramenta era cortada (stop_reason "max_tokens"), nada era gravado
+// e a pessoa via uma resposta genérica. Agora há folga e, se ainda assim cortar, repetimos com mais espaço.
+const MAX_TOKENS = 2048;
+const MAX_TOKENS_RETRY = 4096;
 
 export class AnthropicEngine implements PlannerEngine {
   id = "anthropic";
@@ -71,38 +81,51 @@ export class AnthropicEngine implements PlannerEngine {
       toolsMs = 0,
       rounds = 0;
     let finalText = "";
+    let incomplete = false;
     events?.onStatus?.("reading");
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       rounds++;
-      const t0 = Date.now();
-      let streamed = "";
-      const stream = this.client.messages.stream({
-        model: this.model,
-        max_tokens: 900,
-        // Parte fixa (instruções + catálogo) em cache; estado do evento muda a cada mensagem e fica fora.
-        system: [
-          { type: "text", text: system.cached, cache_control: { type: "ephemeral" } },
-          { type: "text", text: system.dynamic },
-        ],
-        tools: TOOL_DEFS as unknown as Anthropic.Tool[],
-        messages,
-      });
-      stream.on("text", (delta) => {
-        streamed += delta;
-        events?.onText?.(delta);
-      });
-      const res = await stream.finalMessage();
-      llmMs += Date.now() - t0;
-      inputTokens += res.usage.input_tokens + (res.usage.cache_read_input_tokens ?? 0) + (res.usage.cache_creation_input_tokens ?? 0);
-      outputTokens += res.usage.output_tokens;
+      const lastRound = round === MAX_TOOL_ROUNDS - 1;
+      let res: Anthropic.Message | null = null;
+      for (const maxTokens of [MAX_TOKENS, MAX_TOKENS_RETRY]) {
+        const t0 = Date.now();
+        let streamed = "";
+        const stream = this.client.messages.stream({
+          model: this.model,
+          max_tokens: maxTokens,
+          // Parte fixa (instruções + catálogo) em cache; estado do evento muda a cada mensagem e fica fora.
+          system: [
+            { type: "text", text: system.cached, cache_control: { type: "ephemeral" } },
+            { type: "text", text: system.dynamic },
+          ],
+          tools: TOOL_DEFS as unknown as Anthropic.Tool[],
+          // Na última rodada possível, o modelo precisa responder em texto (sem novas ferramentas).
+          ...(lastRound ? { tool_choice: { type: "none" as const } } : {}),
+          messages,
+        });
+        stream.on("text", (delta) => {
+          streamed += delta;
+          events?.onText?.(delta);
+        });
+        res = await stream.finalMessage();
+        llmMs += Date.now() - t0;
+        inputTokens += res.usage.input_tokens + (res.usage.cache_read_input_tokens ?? 0) + (res.usage.cache_creation_input_tokens ?? 0);
+        outputTokens += res.usage.output_tokens;
+        if (streamed.trim() && res.stop_reason !== "end_turn") events?.onReset?.();
+        // Resposta cortada no meio de uma chamada de ferramenta: repete a rodada com mais espaço
+        const truncatedTool = res.stop_reason === "max_tokens" && res.content.some((b) => b.type === "tool_use");
+        if (!truncatedTool) break;
+        if (maxTokens === MAX_TOKENS) console.warn("[ai] chamada de ferramenta cortada por max_tokens; repetindo com", MAX_TOKENS_RETRY);
+      }
+      if (!res) break;
 
       const toolUses = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
       if (res.stop_reason !== "tool_use" || toolUses.length === 0) {
         finalText = res.content.flatMap((b) => (b.type === "text" ? [b.text.trim()] : [])).filter(Boolean).join("\n\n");
+        if (res.stop_reason === "max_tokens" && toolUses.length) incomplete = true;
         break;
       }
-      if (streamed.trim()) events?.onReset?.();
 
       messages.push({ role: "assistant", content: res.content as Anthropic.ContentBlockParam[] });
       const t1 = Date.now();
@@ -122,7 +145,8 @@ export class AnthropicEngine implements PlannerEngine {
     }
 
     return {
-      text: finalText || (ctx.lang === "en" ? "I updated your plan. Take a look at the details below." : "Atualizei seu planejamento. Dá uma olhada nos detalhes abaixo."),
+      text: finalText,
+      incomplete,
       inputTokens,
       outputTokens,
       toolCalls,

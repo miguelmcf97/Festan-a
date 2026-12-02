@@ -20,11 +20,12 @@ export function DemoBadge() {
 export function Stars({ value, count }: { value: number | null; count: number }) {
   const { lang, t } = useLang();
   if (value == null || count === 0) return <span className="text-sm text-ink-soft">{t("Sem avaliações ainda", "No reviews yet")}</span>;
+  const shown = lang === "en" ? value.toFixed(1) : value.toFixed(1).replace(".", ",");
   return (
-    <span className="inline-flex items-center gap-1 text-sm">
+    <span className="inline-flex items-center gap-1 text-sm" role="img" aria-label={t(`Nota ${shown} de 5, ${count} ${count === 1 ? "avaliação" : "avaliações"}`, `Rated ${shown} out of 5, ${count} ${count === 1 ? "review" : "reviews"}`)}>
       <Star className="size-4 fill-maracuja text-maracuja" aria-hidden />
-      <strong>{lang === "en" ? value.toFixed(1) : value.toFixed(1).replace(".", ",")}</strong>
-      <span className="text-ink-soft">({count} {lang === "en" ? (count === 1 ? "review" : "reviews") : count === 1 ? "avaliação" : "avaliações"})</span>
+      <strong aria-hidden>{shown}</strong>
+      <span className="text-ink-soft" aria-hidden>({count} {lang === "en" ? (count === 1 ? "review" : "reviews") : count === 1 ? "avaliação" : "avaliações"})</span>
     </span>
   );
 }

@@ -11,6 +11,7 @@
 import { relations, sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   date,
   doublePrecision,
   index,
@@ -28,6 +29,12 @@ const id = () =>
   text("id")
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID());
+/** Bytes de arquivo (fotos e documentos enviados pelo fornecedor). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
   timestamp("updated_at", { withTimezone: true })
@@ -121,6 +128,8 @@ export const users = pgTable("users", {
   status: userStatusEnum("status").notNull().default("ACTIVE"),
   lgpdConsentAt: timestamp("lgpd_consent_at", { withTimezone: true }).notNull(),
   marketingConsent: boolean("marketing_consent").notNull().default(false),
+  /** Quando a pessoa confirmou, com o código enviado por e-mail, que o endereço é dela. */
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -174,6 +183,12 @@ export const locations = pgTable("locations", {
   lng: doublePrecision("lng").notNull(),
   zone: text("zone"),
   active: boolean("active").notNull().default(true),
+  // curated = lista de referência da praça (filtros do cliente e IA). Locais digitados pelo
+  // fornecedor no cadastro (qualquer bairro/cidade do Brasil) entram com curated = false.
+  curated: boolean("curated").notNull().default(true),
+  ibgeCode: text("ibge_code"),
+  // NEIGHBORHOOD = coordenadas do bairro; CITY = centro do município (bairro não localizado)
+  precision: text("precision").notNull().default("NEIGHBORHOOD"),
 });
 
 // ───────────────────────────── Prestadores ─────────────────────────────
@@ -232,8 +247,8 @@ export const providerCategories = pgTable(
       .notNull()
       .references(() => categories.id, { onDelete: "cascade" }),
   },
-  // Regra de negócio: cada fornecedor atua em UMA categoria (índice único em provider_id).
-  (t) => [primaryKey({ columns: [t.providerId, t.categoryId] }), uniqueIndex("provider_categories_provider_uq").on(t.providerId)],
+  // Regra de negócio: um fornecedor pode atuar em até MAX_PROVIDER_CATEGORIES categorias (validado na aplicação).
+  (t) => [primaryKey({ columns: [t.providerId, t.categoryId] }), index("provider_categories_category_idx").on(t.categoryId)],
 );
 
 export const providerServiceAreas = pgTable(
@@ -280,6 +295,32 @@ export const portfolioItems = pgTable("portfolio_items", {
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: createdAt(),
 });
+
+export const mediaKindEnum = pgEnum("media_kind", ["PHOTO", "DOCUMENT"]);
+
+/**
+ * Arquivos enviados pelo fornecedor, guardados no próprio Postgres (funciona igual na Netlify e na VPS).
+ * PHOTO: galeria pública (card e perfil). DOCUMENT: comprovante para o selo — só o dono e o admin veem.
+ * Fotos são reduzidas no navegador antes do envio (≤ 1600 px, JPEG).
+ */
+export const providerMedia = pgTable(
+  "provider_media",
+  {
+    id: id(),
+    providerId: text("provider_id")
+      .notNull()
+      .references(() => providers.id, { onDelete: "cascade" }),
+    kind: mediaKindEnum("kind").notNull(),
+    contentType: text("content_type").notNull(),
+    bytes: bytea("bytes").notNull(),
+    size: integer("size").notNull(),
+    fileName: text("file_name"),
+    caption: text("caption"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("provider_media_provider_kind_idx").on(t.providerId, t.kind, t.sortOrder)],
+);
 
 export const availability = pgTable(
   "availability",
@@ -363,6 +404,9 @@ export const aiConversations = pgTable(
     id: id(),
     userId: text("user_id").references(() => users.id),
     anonymousKey: text("anonymous_key"),
+    // Chave do visitante que iniciou a conversa (não é apagada no login): a conversa mantém o
+    // saldo de mensagens que tinha como visitante, sem trocar pelo saldo da conta.
+    originAnonKey: text("origin_anon_key"),
     eventId: text("event_id").references(() => events.id),
     provider: text("provider").notNull(), // anthropic | demo-rules
     model: text("model").notNull(),
@@ -373,7 +417,7 @@ export const aiConversations = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("ai_conv_anon_idx").on(t.anonymousKey), index("ai_conv_user_idx").on(t.userId)],
+  (t) => [index("ai_conv_anon_idx").on(t.anonymousKey), index("ai_conv_user_idx").on(t.userId), index("ai_conv_origin_idx").on(t.originAnonKey)],
 );
 
 export const aiMessages = pgTable(
@@ -385,10 +429,18 @@ export const aiMessages = pgTable(
       .references(() => aiConversations.id, { onDelete: "cascade" }),
     role: aiRoleEnum("role").notNull(),
     content: text("content").notNull(),
+    // Mensagem do cliente que entra no limite de mensagens. Falhas da IA ficam fora (false).
+    countsTowardLimit: boolean("counts_toward_limit").notNull().default(true),
     toolName: text("tool_name"),
     payload: jsonb("payload"),
     inputTokens: integer("input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull().default(0),
+    /** Avaliação da pessoa sobre a resposta da IA: 1 = ajudou, -1 = não ajudou. */
+    feedback: integer("feedback"),
+    feedbackNote: text("feedback_note"),
+    feedbackAt: timestamp("feedback_at", { withTimezone: true }),
+    /** Versão do prompt que gerou a resposta (para comparar versões pela avaliação). */
+    promptVersion: text("prompt_version"),
     createdAt: createdAt(),
   },
   (t) => [index("ai_msg_conv_idx").on(t.conversationId, t.createdAt)],
@@ -472,6 +524,10 @@ export const bookings = pgTable("bookings", {
     .references(() => providers.id),
   amount: integer("amount").notNull(), // valor acordado — NÃO processado pela plataforma no MVP
   status: bookingStatusEnum("status").notNull().default("PENDING_CONFIRMATION"),
+  // Prazo para o fornecedor confirmar a reserva (SLA) e controle dos avisos já enviados
+  confirmBy: timestamp("confirm_by", { withTimezone: true }),
+  reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
+  overdueNoticeAt: timestamp("overdue_notice_at", { withTimezone: true }),
   confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
   completedAt: timestamp("completed_at", { withTimezone: true }),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
@@ -592,6 +648,7 @@ export const providersRelations = relations(providers, ({ one, many }) => ({
   serviceAreas: many(providerServiceAreas),
   services: many(services),
   portfolio: many(portfolioItems),
+  media: many(providerMedia),
   reviews: many(reviews),
   unavailable: many(availability),
 }));
@@ -613,6 +670,10 @@ export const servicesRelations = relations(services, ({ one }) => ({
 
 export const portfolioRelations = relations(portfolioItems, ({ one }) => ({
   provider: one(providers, { fields: [portfolioItems.providerId], references: [providers.id] }),
+}));
+
+export const providerMediaRelations = relations(providerMedia, ({ one }) => ({
+  provider: one(providers, { fields: [providerMedia.providerId], references: [providers.id] }),
 }));
 
 export const availabilityRelations = relations(availability, ({ one }) => ({
@@ -684,3 +745,48 @@ export const complaintsRelations = relations(complaints, ({ one }) => ({
   reporter: one(users, { fields: [complaints.reporterId], references: [users.id] }),
   provider: one(providers, { fields: [complaints.providerId], references: [providers.id] }),
 }));
+
+/**
+ * Limites de tentativas (login, cadastro, IA, uploads) guardados no banco: valem para todas as
+ * instâncias (na Netlify cada função tem memória própria, então um limite em memória era fraco).
+ */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
+
+// ───────────────── E-mail: confirmação de endereço e recuperação de senha ─────────────────
+
+export const emailTokenPurposeEnum = pgEnum("email_token_purpose", ["VERIFY_EMAIL", "RESET_PASSWORD"]);
+
+/**
+ * Códigos de confirmação (6 dígitos, 15 min, 5 tentativas) e links de redefinição de senha
+ * (30 min, uso único). Só o hash SHA-256 fica no banco; o valor existe apenas no e-mail.
+ */
+export const emailTokens = pgTable(
+  "email_tokens",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    purpose: emailTokenPurposeEnum("purpose").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("email_tokens_user_idx").on(t.userId, t.purpose), uniqueIndex("email_tokens_hash_idx").on(t.tokenHash)],
+);
+
+/**
+ * Metadados do próprio banco. `environment = production` é gravado pelo build de produção e impede
+ * que um deploy de prévia (deploy preview / branch deploy) rode migrações ou seed neste banco.
+ */
+export const appMeta = pgTable("app_meta", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: updatedAt(),
+});

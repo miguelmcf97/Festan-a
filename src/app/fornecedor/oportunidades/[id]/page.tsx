@@ -4,13 +4,17 @@ import { and, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { BookingStatus, Flash, QuoteStatus } from "@/components/status";
 import { Button, Field, Input, Panel, Textarea } from "@/components/ui";
-import { eventTypeLabel, formatBRL, formatDate, formatDateTime } from "@/lib/format";
+import { eventDateLabel, eventTypeLabel, formatBRL, formatDateTime, locationLabel } from "@/lib/format";
+import { bookingDeadline } from "@/lib/quote-rules";
+import { weekdayMismatch } from "@/lib/weekday";
+import { PaymentNotice } from "@/components/payment-notice";
 import { categoryName } from "@/lib/i18n";
 import { getT } from "@/server/i18n";
 import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { quoteRequests } from "@/server/db/schema";
 import { myProvider } from "@/server/services/providers";
+import { markNotificationsReadFor } from "@/server/services/quotes";
 import {
   askInfoAction, completeAction, confirmBookingAction, declineAction, markReviewAction, providerMessageAction, releaseBookingAction, sendProposalAction,
 } from "../../actions";
@@ -37,6 +41,7 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
     },
   });
   if (!q) notFound();
+  await markNotificationsReadFor(user.id, `/fornecedor/oportunidades/${q.id}`);
   const sp = await searchParams;
   const booking = q.proposals.find((p) => p.booking)?.booking ?? null;
   const canPropose = ["NEW", "IN_REVIEW", "AWAITING_INFO", "QUOTED"].includes(q.status);
@@ -44,7 +49,11 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
   const today = new Date().toISOString().slice(0, 10);
   const validDefault = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   const eventPast = !q.event.date || q.event.date <= today;
-  const prefs = Object.entries(q.event.preferences ?? {}).filter(([k]) => !k.startsWith("servicos_"));
+  const PREF_LABEL: Record<string, [string, string]> = { observacoes: ["Observações", "Notes"], mes_aproximado: ["Mês aproximado", "Approximate month"] };
+  const prefs = Object.entries(q.event.preferences ?? {}).filter(([k]) => !k.startsWith("servicos_") && k !== "mes_aproximado");
+  const deadline = booking?.status === "PENDING_CONFIRMATION" ? bookingDeadline(booking) : null;
+  const overdue = deadline ? deadline.getTime() < Date.now() : false;
+  const wdWarning = weekdayMismatch(q.description, q.event.date, lang);
 
   return (
     <div className="mx-auto max-w-5xl px-4 pt-8">
@@ -59,12 +68,13 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
             <h2 className="text-xl font-bold">{t("Pedido do cliente", "Customer request")}</h2>
             <p className="mt-2 whitespace-pre-line">{q.description}</p>
             <dl className="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-              <div><dt className="inline text-ink-soft">{t("Data", "Date")}: </dt><dd className="inline">{formatDate(q.event.date, lang)}</dd></div>
-              <div><dt className="inline text-ink-soft">{t("Local", "Location")}: </dt><dd className="inline">{q.event.location ? `${q.event.location.name}, ${q.event.location.city}` : t("a definir", "to be defined")}</dd></div>
+              <div><dt className="inline text-ink-soft">{t("Data", "Date")}: </dt><dd className="inline">{eventDateLabel(q.event, lang)}</dd></div>
+              <div><dt className="inline text-ink-soft">{t("Local", "Location")}: </dt><dd className="inline">{locationLabel(q.event.location) ?? t("a definir", "to be defined")}</dd></div>
               <div><dt className="inline text-ink-soft">{t("Convidados", "Guests")}: </dt><dd className="inline">{q.event.guests ?? "—"}</dd></div>
               <div><dt className="inline text-ink-soft">{t("Verba para o serviço", "Budget for the service")}: </dt><dd className="inline">{q.budget != null ? formatBRL(q.budget) : t("não informada", "not provided")}</dd></div>
-              {prefs.map(([k, v]) => <div key={k}><dt className="inline text-ink-soft">{k}: </dt><dd className="inline">{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}
+              {prefs.map(([k, v]) => <div key={k}><dt className="inline text-ink-soft">{PREF_LABEL[k] ? t(...PREF_LABEL[k]) : k}: </dt><dd className="inline">{typeof v === "string" ? v : JSON.stringify(v)}</dd></div>)}
             </dl>
+            {wdWarning && <p className="mt-3 rounded-lg bg-maracuja-soft px-3 py-2 text-sm text-[#6b4800]">⚠️ {wdWarning}</p>}
             {q.viaAi && <p className="mt-3 text-xs text-ink-soft">{t("Este cliente chegou pela recomendação da assistente de IA.", "This customer came from the AI assistant’s recommendation.")}</p>}
           </Panel>
 
@@ -72,6 +82,13 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
             <Panel className="border-ink">
               <h2 className="text-xl font-bold">{t("O cliente aceitou sua proposta", "The customer accepted your proposal")}</h2>
               <p className="mt-1 text-sm text-ink-soft">{t("Confirme para fechar a contratação e bloquear a data na sua agenda. Se não puder atender, libere a reserva.", "Confirm to close the booking and block the date in your calendar. If you cannot do it, release the reservation.")}</p>
+              {deadline && (
+                <p className={`mt-2 rounded-lg px-3 py-2 text-sm font-semibold ${overdue ? "bg-pitanga-soft text-pitanga-dark" : "bg-maracuja-soft text-[#6b4800]"}`}>
+                  {overdue
+                    ? t(`Prazo vencido em ${formatDateTime(deadline, lang)}. O cliente foi avisado e pode cancelar a qualquer momento — responda agora.`, `Deadline passed on ${formatDateTime(deadline, lang)}. The customer was notified and may cancel at any time — reply now.`)
+                    : t(`Responda até ${formatDateTime(deadline, lang)}.`, `Reply by ${formatDateTime(deadline, lang)}.`)}
+                </p>
+              )}
               <div className="mt-4 flex flex-wrap gap-3">
                 <form action={confirmBookingAction}><input type="hidden" name="quoteId" value={q.id} /><Button variant="success">{t("Confirmar contratação", "Confirm booking")} ({formatBRL(booking.amount)})</Button></form>
                 <form action={releaseBookingAction} className="flex gap-2">
@@ -94,6 +111,9 @@ export default async function Opportunity({ params, searchParams }: { params: Pr
               )}
             </Panel>
           )}
+
+          {/* 2º teste: a orientação de pagamento aparece para o fornecedor em qualquer etapa (o cliente pode perguntar já no primeiro contato) */}
+          {!["CANCELLED", "DECLINED"].includes(q.status) && <PaymentNotice who="provider" />}
 
           {canPropose && (
             <Panel>

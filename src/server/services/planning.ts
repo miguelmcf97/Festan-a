@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { getActiveCategories } from "./catalog-cache";
+import { allocateBudget } from "@/lib/budget-allocation";
 import { formatBRL } from "@/lib/format";
 import { categoryName, makeT, type Lang } from "@/lib/i18n";
 import { categories, eventPlans, planItems } from "../db/schema";
@@ -112,6 +113,37 @@ export const DEFAULT_PACKAGES: Record<EventTypeKey, { slug: string; priority: Pr
   ],
 };
 
+/** Serviços que se substituem: se a pessoa escolheu um, não sugerimos o outro. */
+export const SUBSTITUTES: Record<string, string[]> = { churrasco: ["buffet"], "food-trucks": ["buffet"], "sitios-e-chacaras": ["espaco-de-festas"] };
+
+/**
+ * Itens padrão do planejamento para um tipo de festa, respeitando o que a pessoa pediu (desired),
+ * recusou (removed) e se já tem local. Usado pelo modo demonstração e como rede de segurança
+ * quando a IA não monta o plano mesmo com tipo, bairro e convidados conhecidos.
+ */
+export function defaultPlanItems(input: {
+  type: EventTypeKey;
+  desired?: Iterable<string>;
+  removed?: Iterable<string>;
+  hasVenue?: boolean | null;
+  lang?: Lang;
+}): { categoria_slug: string; prioridade: Priority; motivo?: string }[] {
+  const t = makeT(input.lang ?? "pt");
+  const desired = new Set(input.desired ?? []);
+  const removed = new Set(input.removed ?? []);
+  const items: { categoria_slug: string; prioridade: Priority; motivo?: string }[] = [];
+  for (const d of desired) items.push({ categoria_slug: d, prioridade: "ESSENTIAL", motivo: t("Você pediu este serviço", "You asked for this service") });
+  const replaced = new Set([...desired].flatMap((d) => SUBSTITUTES[d] ?? []));
+  for (const p of DEFAULT_PACKAGES[input.type] ?? DEFAULT_PACKAGES.OUTRO) {
+    if (items.some((i) => i.categoria_slug === p.slug) || replaced.has(p.slug)) continue;
+    // Quando a pessoa listou o que quer, o restante do pacote vira sugestão (exceto o local)
+    let prioridade = p.priority;
+    if (desired.size && p.slug !== "espaco-de-festas") prioridade = p.priority === "ESSENTIAL" ? "RECOMMENDED" : "OPTIONAL";
+    items.push({ categoria_slug: p.slug, prioridade, motivo: desired.size ? t("Sugestão comum para este tipo de festa", "Common pick for this type of party") : undefined });
+  }
+  return items.filter((i) => !removed.has(i.categoria_slug) && !(input.hasVenue && i.categoria_slug === "espaco-de-festas"));
+}
+
 const PRIORITY_WEIGHT: Record<Priority, number> = { ESSENTIAL: 1, RECOMMENDED: 0.85, OPTIONAL: 0.7 };
 const PRIORITY_ORDER: Record<Priority, number> = { ESSENTIAL: 0, RECOMMENDED: 1, OPTIONAL: 2 };
 
@@ -200,11 +232,9 @@ export async function computePlan(input: {
   let reserve = 0;
 
   if (budget && lines.length) {
-    reserve = roundTo(budget * 0.08, 5000); // 8% de reserva para imprevistos
-    const distributable = budget - reserve;
-    const mids = lines.map((l) => ((l.estMin + l.estMax) / 2) * PRIORITY_WEIGHT[l.priority]);
-    const sumMid = mids.reduce((s, x) => s + x, 0);
-    lines.forEach((l, i) => (l.allocated = roundTo((distributable * mids[i]) / sumMid, 5000)));
+    // Verba nunca abaixo do mínimo estimado (ver src/lib/budget-allocation.ts)
+    const alloc = allocateBudget(lines, budget);
+    reserve = alloc.reserve;
 
     const essentialsMin = lines.filter((l) => l.priority === "ESSENTIAL").reduce((s, l) => s + l.estMin, 0);
     if (essentialsMin > budget) {
@@ -214,10 +244,17 @@ export async function computePlan(input: {
           "The budget is below the minimum estimate for the essential items alone. Consider fewer guests, a different format (e.g. cocktail instead of dinner) or another venue.",
         ),
       );
-    } else if (totalEstMin > budget) {
-      warnings.push(t("Com todos os itens, a estimativa mínima passa do orçamento. Priorize os essenciais e trate os opcionais como extras.", "With every item included, the minimum estimate exceeds the budget. Prioritize the essentials and treat the optional items as extras."));
     }
-    for (const l of lines) if (l.allocated < l.estMin * 0.85) l.rationale = appendNote(l.rationale, t("verba sugerida abaixo da faixa estimada", "suggested budget below the estimated range"));
+    if (alloc.outOfBudget.length) {
+      const names = alloc.outOfBudget.map((l) => `${l.name} (${t("mínimo", "minimum")} ${fmt(l.estMin)})`).join(", ");
+      warnings.push(
+        t(
+          `Com este orçamento, cabem os mínimos estimados dos serviços mais prioritários. Ficaram fora: ${names}. Aumente o orçamento ou trate esses itens como extras.`,
+          `With this budget, the minimum estimates of the highest-priority services fit. Left out: ${names}. Raise the budget or treat these items as extras.`,
+        ),
+      );
+      for (const l of alloc.outOfBudget) l.rationale = appendNote(l.rationale, t("fora do orçamento atual", "outside the current budget"));
+    }
   } else if (!budget) {
     lines.forEach((l) => (l.allocated = Math.round((l.estMin + l.estMax) / 2)));
   }

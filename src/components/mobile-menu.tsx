@@ -21,6 +21,7 @@ export function MobileMenu({ nav, loggedIn, dashboard }: { nav: { href: string; 
             {loggedIn ? (
               <>
                 <Link href={dashboard} onClick={() => setOpen(false)} className="border-b border-line py-3 font-semibold">{t("Meu painel", "My dashboard")}</Link>
+                <Link href="/conta" onClick={() => setOpen(false)} className="border-b border-line py-3 font-semibold">{t("Minha conta", "My account")}</Link>
                 <form action="/sair" method="post"><button className="py-3 font-semibold text-ink-soft">{t("Sair", "Sign out")}</button></form>
               </>
             ) : (

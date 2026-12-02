@@ -6,12 +6,14 @@ import type { Lang } from "@/lib/i18n";
 import { db } from "../db";
 import { availability, categories, events, locations, providers } from "../db/schema";
 import { getActiveCategories, getActiveLocations } from "../services/catalog-cache";
-import { computePlan, latestPlan, savePlan, type ComputedPlan, type EventTypeKey } from "../services/planning";
+import { computePlan, defaultPlanItems, latestPlan, savePlan, type ComputedPlan, type EventTypeKey } from "../services/planning";
 import { searchProviders, type ProviderCard } from "../services/search";
+import { parseEventUpdate, type EventUpdate } from "./event-input";
 import { matchLocation } from "./extract";
 import { PROMPT_VERSION } from "./prompts";
 
-export type ToolContext = { eventId: string; lang?: Lang };
+/** lastMessage: esta é a última mensagem que a pessoa pode enviar (limite de mensagens). */
+export type ToolContext = { eventId: string; lang?: Lang; lastMessage?: boolean };
 
 /** O que a interface recebe junto com a resposta da IA. */
 export type UiPayload = {
@@ -23,25 +25,24 @@ const EVENT_TYPES = Object.keys(EVENT_TYPE_LABEL) as [EventTypeKey, ...EventType
 
 // ───────────────── Definições (formato JSON Schema, independente de fornecedor de LLM) ─────────────────
 
+const EVENT_PROPERTIES = {
+  tipo: { type: "string", enum: EVENT_TYPES },
+  titulo: { type: "string", description: "Título curto, ex.: 'Aniversário de 6 anos do Theo'" },
+  data: { type: "string", description: "Formato YYYY-MM-DD. Use apenas se a pessoa informou o dia." },
+  data_flexivel: { type: "boolean" },
+  bairro_ou_cidade: { type: "string", description: "Bairro ou município como a pessoa falou" },
+  convidados: { type: "integer", minimum: 1, maximum: 5000 },
+  orcamento_total_reais: { type: "number", minimum: 0, description: "Em reais, só o número (ex.: 8000)" },
+  ja_tem_local: { type: "boolean" },
+  preferencias: { type: "object", description: "Estilo, tema, cardápio, restrições, horário etc. (chaves curtas)", additionalProperties: true },
+} as const;
+
 export const TOOL_DEFS = [
   {
     name: "atualizar_evento",
     description:
       "Registra/atualiza dados do evento informados pela pessoa. Envie apenas os campos que mudaram. Retorna o estado consolidado e os campos que ainda faltam.",
-    input_schema: {
-      type: "object",
-      properties: {
-        tipo: { type: "string", enum: EVENT_TYPES },
-        titulo: { type: "string", description: "Título curto, ex.: 'Aniversário de 6 anos do Theo'" },
-        data: { type: "string", description: "YYYY-MM-DD. Use apenas se a pessoa informou dia exato." },
-        data_flexivel: { type: "boolean" },
-        bairro_ou_cidade: { type: "string", description: "Bairro ou município como a pessoa falou" },
-        convidados: { type: "integer", minimum: 1, maximum: 5000 },
-        orcamento_total_reais: { type: "number", minimum: 0 },
-        ja_tem_local: { type: "boolean" },
-        preferencias: { type: "object", description: "Estilo, tema, cardápio, restrições, horário etc.", additionalProperties: true },
-      },
-    },
+    input_schema: { type: "object", properties: EVENT_PROPERTIES },
   },
   {
     name: "montar_planejamento",
@@ -51,7 +52,7 @@ export const TOOL_DEFS = [
       type: "object",
       required: ["itens"],
       properties: {
-        evento: { type: "object", description: "Opcional. Mesmos campos de atualizar_evento.", additionalProperties: true },
+        evento: { type: "object", description: "Opcional. Dados novos da festa desta mensagem.", properties: EVENT_PROPERTIES },
         itens: {
           type: "array",
           minItems: 1,
@@ -62,7 +63,7 @@ export const TOOL_DEFS = [
             properties: {
               categoria_slug: { type: "string" },
               prioridade: { type: "string", enum: ["ESSENTIAL", "RECOMMENDED", "OPTIONAL"] },
-              motivo: { type: "string", description: "Por que este serviço faz sentido para este evento (1 frase)" },
+              motivo: { type: "string", description: "Opcional. Por que este serviço faz sentido (até 10 palavras)" },
             },
           },
         },
@@ -101,24 +102,21 @@ export const TOOL_DEFS = [
 
 // ───────────────── Execução ─────────────────
 
-const updateSchema = z.object({
-  tipo: z.enum(EVENT_TYPES).optional(),
-  titulo: z.string().max(120).optional(),
-  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  data_flexivel: z.boolean().optional(),
-  bairro_ou_cidade: z.string().max(80).optional(),
-  convidados: z.number().int().min(1).max(5000).optional(),
-  orcamento_total_reais: z.number().min(0).max(10_000_000).optional(),
-  ja_tem_local: z.boolean().optional(),
-  preferencias: z.record(z.string(), z.unknown()).optional(),
-});
+const PRIORITIES = ["ESSENTIAL", "RECOMMENDED", "OPTIONAL"] as const;
+// Tolerante: prioridade em minúsculas vira maiúscula; desconhecida vira RECOMMENDED; motivo longo é cortado.
 const planSchema = z.object({
-  evento: z.record(z.string(), z.unknown()).optional(),
-  buscar_fornecedores: z.boolean().optional(),
+  evento: z.unknown().optional(),
+  buscar_fornecedores: z.unknown().optional().transform((v) => v !== false && v !== "false"),
   itens: z
-    .array(z.object({ categoria_slug: z.string(), prioridade: z.enum(["ESSENTIAL", "RECOMMENDED", "OPTIONAL"]), motivo: z.string().max(300).optional() }))
+    .array(
+      z.object({
+        categoria_slug: z.string().trim().toLowerCase(),
+        prioridade: z.preprocess((v) => (typeof v === "string" ? v.trim().toUpperCase() : v), z.enum(PRIORITIES)).catch("RECOMMENDED"),
+        motivo: z.string().optional().catch(undefined).transform((m) => m?.slice(0, 300)),
+      }),
+    )
     .min(1)
-    .max(14),
+    .transform((a) => a.slice(0, 14)),
 });
 const searchSchema = z.object({
   categoria_slug: z.string(),
@@ -156,7 +154,7 @@ export async function eventSnapshot(eventId: string) {
 type EventRow = typeof events.$inferSelect;
 
 /** Aplica dados do evento informados pela IA. Retorna aviso sobre a localização, se houver. */
-async function applyEventUpdate(eventId: string, input: z.infer<typeof updateSchema>, lang: Lang = "pt"): Promise<string | undefined> {
+async function applyEventUpdate(eventId: string, input: EventUpdate, lang: Lang = "pt"): Promise<string | undefined> {
   const patch: Partial<typeof events.$inferInsert> = {};
   if (input.tipo) patch.type = input.tipo;
   if (input.titulo) patch.title = input.titulo;
@@ -236,14 +234,15 @@ export async function executeTool(
   try {
     switch (name) {
       case "atualizar_evento": {
-        const input = updateSchema.parse(rawInput);
-        const aviso = await applyEventUpdate(ctx.eventId, input, ctx.lang);
-        return { result: { evento: await eventSnapshot(ctx.eventId), aviso_local: aviso } };
+        const { data, ignored } = parseEventUpdate(rawInput);
+        const aviso = await applyEventUpdate(ctx.eventId, data, ctx.lang);
+        return { result: { evento: await eventSnapshot(ctx.eventId), aviso_local: aviso, campos_ignorados: ignored.length ? ignored : undefined } };
       }
 
       case "montar_planejamento": {
         const input = planSchema.parse(rawInput);
-        const aviso = input.evento ? await applyEventUpdate(ctx.eventId, updateSchema.parse(input.evento), ctx.lang) : undefined;
+        const parsedEvent = input.evento ? parseEventUpdate(input.evento) : null;
+        const aviso = parsedEvent ? await applyEventUpdate(ctx.eventId, parsedEvent.data, ctx.lang) : undefined;
         const ev = await db.query.events.findFirst({ where: eq(events.id, ctx.eventId) });
         if (!ev) throw new Error("Evento não encontrado");
         const validSet = new Set((await getActiveCategories()).map((c) => c.slug));
@@ -268,6 +267,7 @@ export async function executeTool(
           result: {
             evento: input.evento ? await eventSnapshot(ctx.eventId) : undefined,
             aviso_local: aviso,
+            campos_ignorados: parsedEvent?.ignored.length ? parsedEvent.ignored : undefined,
             versao: saved.version,
             resumo: plan.summary,
             itens: plan.lines.map((l) => ({
@@ -326,6 +326,33 @@ export async function executeTool(
     const msg = e instanceof z.ZodError ? `Parâmetros inválidos: ${e.issues.map((i) => i.path.join(".") + " " + i.message).join("; ")}` : (e as Error).message;
     return { result: { erro: msg }, isError: true };
   }
+}
+
+/**
+ * Rede de segurança do item 4 do teste de usabilidade: com tipo, bairro e convidados conhecidos,
+ * sempre existe um planejamento. Se a IA não montou, o servidor monta com o pacote padrão do tipo de festa.
+ */
+export async function ensurePlan(
+  ctx: ToolContext,
+  ui: UiPayload,
+  opts: { desired?: string[]; removed?: string[] } = {},
+): Promise<{ name: string; input: unknown; result: unknown } | null> {
+  const ev = await db.query.events.findFirst({ where: eq(events.id, ctx.eventId) });
+  if (!ev || ev.type === "OUTRO" || !ev.locationId || !ev.guests) return null;
+  if (await latestPlan(ctx.eventId)) return null;
+  const prefs = (ev.preferences ?? {}) as Record<string, unknown>;
+  const asList = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  const itens = defaultPlanItems({
+    type: ev.type as EventTypeKey,
+    desired: [...asList(prefs.servicos_desejados), ...(opts.desired ?? [])],
+    removed: [...asList(prefs.servicos_removidos), ...(opts.removed ?? [])],
+    hasVenue: ev.hasVenue,
+    lang: ctx.lang,
+  });
+  if (!itens.length) return null;
+  const input = { itens };
+  const r = await executeTool("montar_planejamento", input, ctx, ui);
+  return r.isError ? null : { name: "montar_planejamento", input, result: r.result };
 }
 
 export async function planStateText(eventId: string): Promise<string> {
