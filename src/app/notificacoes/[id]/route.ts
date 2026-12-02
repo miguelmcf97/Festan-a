@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { notifications } from "@/server/db/schema";
+import { safeInternalPath } from "@/lib/safe-path";
 
 /** GET /notificacoes/{id}: marca a notificação como lida e abre o item vinculado. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -15,6 +16,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!n) return NextResponse.redirect(new URL("/notificacoes", base));
   if (!n.readAt) await db.update(notifications).set({ readAt: new Date() }).where(and(eq(notifications.id, n.id), isNull(notifications.readAt)));
   revalidatePath("/", "layout");
-  const link = n.link && n.link.startsWith("/") && !n.link.startsWith("//") ? n.link : "/notificacoes";
+  const link = safeInternalPath(n.link) ?? "/notificacoes";
   return NextResponse.redirect(new URL(link, base), 303);
 }

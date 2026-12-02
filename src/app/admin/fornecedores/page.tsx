@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { FileText } from "lucide-react";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 import { isValidCNPJ, isValidCPF } from "@/lib/br-docs";
 import { Flash } from "@/components/status";
 import { ScrollTabs } from "@/components/mobile-ui";
@@ -222,6 +223,7 @@ function Actions({ p, tab, newestFirst, t, hasDoc }: { p: Row; tab: TabKey; newe
         <Act decision="REJECT" label={t("Rejeitar", "Reject")} variant="ghost" />
       </>
     );
+  if (p.status === "APPROVED" && p.owner.status === "SUSPENDED") return <Act decision="REACTIVATE" label={t("Reativar conta", "Reactivate account")} />;
   if (p.status === "APPROVED")
     return (
       <>
@@ -234,11 +236,12 @@ function Actions({ p, tab, newestFirst, t, hasDoc }: { p: Row; tab: TabKey; newe
             <input type="hidden" name="decision" value="VERIFY" />
             <input type="hidden" name="aba" value={tab} />
             {newestFirst && <input type="hidden" name="ordem" value="recentes" />}
-            <label className="flex max-w-56 items-start gap-1.5 text-left text-xs text-ink-soft max-md:min-h-11 max-md:max-w-none max-md:items-center max-md:gap-2.5 max-md:text-sm">
-              <input type="checkbox" name="conferido" required className="mt-0.5 accent-pitanga max-md:mt-0 max-md:size-5" />
-              {hasDoc ? t("Conferi o documento enviado e o contato", "I checked the uploaded document and contact") : t("Conferi documento e contato por outro meio", "I checked ID and contact by other means")}
-            </label>
-            <Button size="sm" variant="dark" aria-label={`${t("Verificar", "Verify")}: ${p.tradeName}`}>{t("Verificar", "Verify")}</Button>
+            <ConfirmSubmit
+              name="conferido"
+              label={hasDoc ? t("Conferi o documento enviado e o contato", "I checked the uploaded document and contact") : t("Conferi documento e contato por outro meio", "I checked ID and contact by other means")}
+              button={t("Verificar", "Verify")}
+              ariaLabel={`${t("Verificar", "Verify")}: ${p.tradeName}`}
+            />
           </form>
         )}
         <Act decision="SUSPEND" label={t("Suspender", "Suspend")} variant="ghost" />

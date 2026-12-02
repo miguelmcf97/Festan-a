@@ -69,7 +69,6 @@ export function ProviderSignupForm({
           <Field label={t("E-mail", "Email")} htmlFor="em" error={fe.email}><Input id="em" name="email" type="email" autoComplete="email" required /></Field>
           {!loggedIn && <Field label={t("Senha de acesso", "Password")} htmlFor="pw" error={fe.password} hint={t("Mínimo de 8 caracteres", "At least 8 characters")}><Input id="pw" name="password" type="password" autoComplete="new-password" minLength={8} /></Field>}
           <Field label={t("Telefone com DDD", "Phone with area code")} htmlFor="ph" error={fe.phone}><Input id="ph" name="phone" type="tel" required /></Field>
-          <Field label="WhatsApp" htmlFor="wa"><Input id="wa" name="whatsapp" type="tel" /></Field>
         </div>
       </fieldset>
 
@@ -148,7 +147,7 @@ export function ProviderSignupForm({
 
       <label className="flex gap-2.5 text-sm">
         <input type="checkbox" name="consent" className="mt-1 size-4 accent-pitanga" required />
-        <span>{t("Li e aceito os", "I have read and accept the")} <Link href="/termos" target="_blank" className="font-semibold underline">{t("termos de uso", "terms of use")}</Link> {t("e a", "and the")} <Link href="/privacidade" target="_blank" className="font-semibold underline">{t("política de privacidade", "privacy policy")}</Link>.</span>
+        <span>{t("Tenho 18 anos ou mais, li e aceito os", "I am 18 or older and accept the")} <Link href="/termos" target="_blank" className="font-semibold underline">{t("termos de uso", "terms of use")}</Link> {t("e estou ciente da", "and acknowledge the")} <Link href="/privacidade" target="_blank" className="font-semibold underline">{t("política de privacidade", "privacy policy")}</Link>.</span>
       </label>
       {fe.consent && <p className="text-xs font-medium text-pitanga-dark">{fe.consent}</p>}
       {state?.error && <Alert tone="error">{msg(state.error, lang)}</Alert>}

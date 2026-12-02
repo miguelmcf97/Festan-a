@@ -128,6 +128,8 @@ export const users = pgTable("users", {
   status: userStatusEnum("status").notNull().default("ACTIVE"),
   lgpdConsentAt: timestamp("lgpd_consent_at", { withTimezone: true }).notNull(),
   marketingConsent: boolean("marketing_consent").notNull().default(false),
+  /** Quando a pessoa confirmou, com o código enviado por e-mail, que o endereço é dela. */
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -402,6 +404,9 @@ export const aiConversations = pgTable(
     id: id(),
     userId: text("user_id").references(() => users.id),
     anonymousKey: text("anonymous_key"),
+    // Chave do visitante que iniciou a conversa (não é apagada no login): a conversa mantém o
+    // saldo de mensagens que tinha como visitante, sem trocar pelo saldo da conta.
+    originAnonKey: text("origin_anon_key"),
     eventId: text("event_id").references(() => events.id),
     provider: text("provider").notNull(), // anthropic | demo-rules
     model: text("model").notNull(),
@@ -412,7 +417,7 @@ export const aiConversations = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("ai_conv_anon_idx").on(t.anonymousKey), index("ai_conv_user_idx").on(t.userId)],
+  (t) => [index("ai_conv_anon_idx").on(t.anonymousKey), index("ai_conv_user_idx").on(t.userId), index("ai_conv_origin_idx").on(t.originAnonKey)],
 );
 
 export const aiMessages = pgTable(
@@ -430,6 +435,12 @@ export const aiMessages = pgTable(
     payload: jsonb("payload"),
     inputTokens: integer("input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull().default(0),
+    /** Avaliação da pessoa sobre a resposta da IA: 1 = ajudou, -1 = não ajudou. */
+    feedback: integer("feedback"),
+    feedbackNote: text("feedback_note"),
+    feedbackAt: timestamp("feedback_at", { withTimezone: true }),
+    /** Versão do prompt que gerou a resposta (para comparar versões pela avaliação). */
+    promptVersion: text("prompt_version"),
     createdAt: createdAt(),
   },
   (t) => [index("ai_msg_conv_idx").on(t.conversationId, t.createdAt)],
@@ -734,3 +745,48 @@ export const complaintsRelations = relations(complaints, ({ one }) => ({
   reporter: one(users, { fields: [complaints.reporterId], references: [users.id] }),
   provider: one(providers, { fields: [complaints.providerId], references: [providers.id] }),
 }));
+
+/**
+ * Limites de tentativas (login, cadastro, IA, uploads) guardados no banco: valem para todas as
+ * instâncias (na Netlify cada função tem memória própria, então um limite em memória era fraco).
+ */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
+
+// ───────────────── E-mail: confirmação de endereço e recuperação de senha ─────────────────
+
+export const emailTokenPurposeEnum = pgEnum("email_token_purpose", ["VERIFY_EMAIL", "RESET_PASSWORD"]);
+
+/**
+ * Códigos de confirmação (6 dígitos, 15 min, 5 tentativas) e links de redefinição de senha
+ * (30 min, uso único). Só o hash SHA-256 fica no banco; o valor existe apenas no e-mail.
+ */
+export const emailTokens = pgTable(
+  "email_tokens",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    purpose: emailTokenPurposeEnum("purpose").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("email_tokens_user_idx").on(t.userId, t.purpose), uniqueIndex("email_tokens_hash_idx").on(t.tokenHash)],
+);
+
+/**
+ * Metadados do próprio banco. `environment = production` é gravado pelo build de produção e impede
+ * que um deploy de prévia (deploy preview / branch deploy) rode migrações ou seed neste banco.
+ */
+export const appMeta = pgTable("app_meta", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: updatedAt(),
+});

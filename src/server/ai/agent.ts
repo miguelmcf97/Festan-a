@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db";
 import { aiConversations, aiMessages, eventPlans, events } from "../db/schema";
@@ -8,7 +9,7 @@ import { getActiveCategories, getActiveLocations } from "../services/catalog-cac
 import { PROMPT_VERSION, plannerSystemPrompt } from "./prompts";
 import { ensurePlan, eventSnapshot, type UiPayload } from "./tools";
 import { extractEventInfo } from "./extract";
-import { finalizeLastReply } from "./reply-guard";
+import { amountsInText, finalizeLastReply, stripUnbackedAmounts } from "./reply-guard";
 import { describeKnown, findLocationInText, listJoin, RulesEngine } from "./rules-engine";
 import type { AiUsage } from "../services/ai-usage";
 import { makeT, type Lang } from "@/lib/i18n";
@@ -20,6 +21,8 @@ export type ChatOutput = {
   conversationId: string;
   eventId: string;
   reply: string;
+  /** id da resposta salva (para a pessoa avaliar "ajudou / não ajudou") */
+  messageId: string;
   engine: string;
   ui: UiPayload;
   event: Awaited<ReturnType<typeof eventSnapshot>>;
@@ -65,6 +68,7 @@ export async function chat(input: {
       .values({
         userId: owner.userId ?? null,
         anonymousKey: owner.userId ? null : (input.anonKey ?? null),
+        originAnonKey: owner.userId ? null : (input.anonKey ?? null),
         eventId: ev.id,
         provider: engine.id,
         model: engine.model,
@@ -112,10 +116,23 @@ export async function chat(input: {
 
     const ctx = { eventId, lang, lastMessage };
     const ui: UiPayload = {};
+    // Envia o planejamento para a tela assim que as ferramentas terminam (o texto final ainda leva alguns
+    // segundos). Antes, o painel lateral só mudava no fim — 15 a 20 s sem nenhum sinal.
+    const pushPlan = async () => {
+      try {
+        const [plan, event] = await Promise.all([serializePlan(eventId), eventSnapshot(eventId)]);
+        if (plan) input.events?.onPlan?.({ plan, event });
+      } catch {
+        /* só antecipa a tela; o resultado final chega no "done" */
+      }
+    };
+    const events: EngineEvents | undefined = input.events
+      ? { ...input.events, onStatus: (code) => { input.events!.onStatus?.(code); if (code === "writing") void pushPlan(); } }
+      : undefined;
     let result: EngineResult;
     let engineOk = false;
     try {
-      result = await engine.run({ system, history, userMessage: input.message, ctx, ui, events: input.events });
+      result = await engine.run({ system, history, userMessage: input.message, ctx, ui, events });
       engineOk = true;
     } catch (e) {
       console.error("[ai] falha no motor", engine.id, (e as Error).message);
@@ -134,7 +151,7 @@ export async function chat(input: {
       const changedByAi = await eventChanged(eventId, snapshot, planBefore?.version ?? 0);
       if (!changedByAi && (await messageHasEventData(input.message, ex))) {
         try {
-          const fb = await new RulesEngine().run({ system, history, userMessage: input.message, ctx, ui, events: input.events });
+          const fb = await new RulesEngine().run({ system, history, userMessage: input.message, ctx, ui, events });
           result.toolCalls.push(...fb.toolCalls);
           reply = fb.text;
           fallback = true;
@@ -151,6 +168,14 @@ export async function chat(input: {
           if (!fallback) reply = "";
         }
       }
+    }
+
+    // Valores em reais no texto do modelo só se vierem do servidor (plano, fornecedores) ou da pessoa
+    if (reply && engine.id !== "demo-rules" && !fallback) {
+      const allowed = await allowedAmounts(eventId, ui, [input.message, ...history.filter((h) => h.role === "user").map((h) => h.content)]);
+      const g = stripUnbackedAmounts(reply, allowed);
+      if (g.removed.length) console.warn(JSON.stringify({ tag: "ai.amount_guard", conv: convId, removed: g.removed }));
+      reply = g.text;
     }
 
     const changed = await eventChanged(eventId, snapshot, planBefore?.version ?? 0);
@@ -179,6 +204,7 @@ export async function chat(input: {
     if (!counted) await notCounted();
 
     const cost = costMicroUsd(engine.model, result.inputTokens, result.outputTokens);
+    const assistantId = randomUUID();
     const [, , planOut] = await Promise.all([
       db.insert(aiMessages).values([
         ...result.toolCalls.map((tc) => ({
@@ -189,8 +215,10 @@ export async function chat(input: {
           payload: tc.result as never,
         })),
         {
+          id: assistantId,
           conversationId: convId,
           role: "ASSISTANT" as const,
+          promptVersion: PROMPT_VERSION,
           content: reply,
           payload: ui as never,
           inputTokens: result.inputTokens,
@@ -221,6 +249,7 @@ export async function chat(input: {
       conversationId: convId,
       eventId,
       reply,
+      messageId: assistantId,
       engine: engine.id,
       ui,
       event: eventOut,
@@ -242,6 +271,24 @@ export async function chat(input: {
 function planStateFrom(p: Awaited<ReturnType<typeof latestPlan>>): string {
   if (!p) return "Nenhum planejamento gerado ainda.";
   return `Versão ${p.version}: ${p.summary}\nItens: ${p.items.map((i) => `${i.category.slug} (${i.priority})`).join(", ")}`;
+}
+
+/** Valores (centavos) que a IA pode citar: orçamento, números do planejamento, preços dos fornecedores e o que a pessoa escreveu. */
+async function allowedAmounts(eventId: string, ui: UiPayload, userTexts: string[]): Promise<number[]> {
+  const [snap, plan] = await Promise.all([eventSnapshot(eventId), latestPlan(eventId)]);
+  const out: number[] = [];
+  if (snap.orcamento_total_reais) out.push(Math.round(snap.orcamento_total_reais * 100));
+  if (plan) {
+    const items = plan.items;
+    const sum = (f: (i: (typeof items)[number]) => number) => items.reduce((a, i) => a + f(i), 0);
+    out.push(sum((i) => i.estMin), sum((i) => i.estMax), sum((i) => i.allocated));
+    if (snap.orcamento_total_reais) out.push(Math.round(snap.orcamento_total_reais * 100) - sum((i) => i.allocated)); // reserva
+    for (const i of plan.items) out.push(i.estMin, i.estMax, i.allocated);
+  }
+  if (ui.plan) out.push(ui.plan.totalEstMin, ui.plan.totalEstMax, ui.plan.reserve, ...(ui.plan.budget ? [ui.plan.budget] : []));
+  for (const r of ui.recommendations ?? []) for (const p of r.providers) out.push(...[p.priceMin, p.priceMax].filter((x): x is number => x != null));
+  for (const txt of userTexts) out.push(...amountsInText(txt));
+  return out.filter((x) => x > 0);
 }
 
 /** Algo do evento ou do planejamento mudou desde o início da mensagem? */
@@ -318,7 +365,7 @@ export async function loadConversation(conversationId: string, userId: string | 
     eventId: conv.eventId,
     messages: conv.messages
       .filter((m) => m.role !== "TOOL")
-      .map((m) => ({ id: m.id, role: m.role === "USER" ? ("user" as const) : ("assistant" as const), content: m.content, ui: (m.payload ?? null) as UiPayload | null })),
+      .map((m) => ({ id: m.id, role: m.role === "USER" ? ("user" as const) : ("assistant" as const), content: m.content, ui: (m.payload ?? null) as UiPayload | null, feedback: m.feedback ?? null })),
     event: await eventSnapshot(conv.eventId),
     plan: await serializePlan(conv.eventId),
   };

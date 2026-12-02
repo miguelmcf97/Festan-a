@@ -3,6 +3,8 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Rocket,
+  UserCog,
   BadgeCheck, Bell, CalendarDays, Camera, ChevronRight, ClipboardList, FileText, House, Inbox, LayoutDashboard, LogIn, LogOut, Menu,
   PartyPopper, Search, Shapes, ShieldCheck, Sparkles, Star, Store, UserPlus, UserRound, Users, type LucideIcon,
 } from "lucide-react";
@@ -60,12 +62,15 @@ export function AppNav({ role, lang, user, badges }: { role: NavRole; lang: Lang
           { href: "/fornecedor/perfil#servicos", label: t("Serviços e preços", "Services and prices"), icon: FileText },
           { href: "/fornecedor?aba=reservas", label: t("Reservas e contratações", "Reservations and bookings"), icon: CalendarDays },
           { href: "/fornecedores", label: t("Ver o catálogo", "Browse the catalog"), icon: Search },
+          { href: "/conta", label: t("Minha conta e meus dados", "My account and data"), icon: UserCog },
         ]
       : role === "ADMIN"
         ? [
             { href: "/admin/avaliacoes", label: t("Avaliações", "Reviews"), icon: Star, hint: t("Moderar antes de publicar", "Moderate before publishing") },
             { href: "/admin/usuarios", label: t("Reclamações", "Complaints"), icon: ShieldCheck, badge: badges.moderation },
             { href: "/admin/categorias", label: t("Categorias", "Categories"), icon: Shapes },
+            { href: "/admin/ia", label: t("Assistente de IA", "AI assistant"), icon: Sparkles, hint: t("Uso, custo e avaliações", "Usage, cost and ratings") },
+            { href: "/admin/lancamento", label: t("Lançamento", "Launch"), icon: Rocket },
             { href: "/notificacoes", label: t("Notificações", "Notifications"), icon: Bell, badge: badges.unread },
             { href: "/", label: t("Ver o site", "View the site"), icon: House },
           ]
@@ -74,6 +79,7 @@ export function AppNav({ role, lang, user, badges }: { role: NavRole; lang: Lang
               { href: "/notificacoes", label: t("Notificações", "Notifications"), icon: Bell, badge: badges.unread },
               { href: "/painel", label: t("Pedidos e propostas", "Requests and proposals"), icon: Inbox, badge: badges.todo },
               { href: "/seja-fornecedor", label: t("Cadastrar minha empresa", "List my business"), icon: Store },
+              { href: "/conta", label: t("Minha conta e meus dados", "My account and data"), icon: UserCog },
             ]
           : [
               { href: "/seja-fornecedor", label: t("Para fornecedores", "For vendors"), icon: Store, hint: t("Receba pedidos de orçamento", "Get quote requests") },

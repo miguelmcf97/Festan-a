@@ -13,8 +13,9 @@ import type { ChatOutput } from "@/server/ai/agent";
 import type { UiPayload } from "@/server/ai/tools";
 import type { ProviderCard as Card } from "@/server/services/search";
 import { eventBriefAction, requestQuotesAction } from "./actions";
+import { AnswerFeedback } from "./answer-feedback";
 
-type Msg = { id: string; role: "user" | "assistant"; content: string; ui?: UiPayload | null };
+type Msg = { id: string; role: "user" | "assistant"; content: string; ui?: UiPayload | null; feedback?: number | null; real?: boolean };
 type Plan = ChatOutput["plan"];
 type EventSnap = ChatOutput["event"];
 type Selected = { provider: Card; categorySlug: string; categoryName: string; budget: number | null };
@@ -49,12 +50,48 @@ export function PlannerChat({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Map<string, Selected>>(new Map());
   const [dialog, setDialog] = useState(false);
+  // o planejamento desta rodada já chegou? (o servidor envia antes do texto final)
+  const [planFresh, setPlanFresh] = useState(false);
+  const restored = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const started = useRef(false);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, sending]);
+
+  // Seleção de fornecedores salva por conversa: sobrevive ao login/cadastro (2º teste de usabilidade).
+  const selKey = (id: string) => `planfest:selecao:${id}`;
+  useEffect(() => {
+    if (restored.current || !conversationId) return;
+    restored.current = true;
+    try {
+      const raw = window.localStorage.getItem(selKey(conversationId));
+      if (raw) {
+        const list = JSON.parse(raw) as Selected[];
+        if (Array.isArray(list) && list.length) {
+          setSelected(new Map(list.map((x) => [x.provider.id, x])));
+          // voltou do login/cadastro pelo botão "Pedir orçamentos": reabre o pedido
+          if (user && new URLSearchParams(window.location.search).get("pedir") === "1") {
+            setDialog(true);
+            window.history.replaceState(null, "", `/planejar?c=${conversationId}`);
+          }
+        }
+      }
+    } catch {
+      /* armazenamento indisponível: segue sem restaurar */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId]);
+  useEffect(() => {
+    if (!conversationId || !restored.current) return;
+    try {
+      if (selected.size) window.localStorage.setItem(selKey(conversationId), JSON.stringify([...selected.values()]));
+      else window.localStorage.removeItem(selKey(conversationId));
+    } catch {
+      /* ignora */
+    }
+  }, [selected, conversationId]);
 
   async function send(text: string) {
     const msg = text.trim();
@@ -65,6 +102,11 @@ export function PlannerChat({
     setSending(true);
     setStatus("reading");
     setLiveText("");
+    setPlanFresh(false);
+    // contador atualizado já no envio; volta ao valor anterior se a mensagem falhar
+    const usageBefore = usage;
+    let usageFromServer = false;
+    if (usage.remaining !== null) setUsage({ ...usage, used: usage.used + 1, remaining: Math.max(0, usage.remaining - 1) });
     try {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
@@ -73,7 +115,10 @@ export function PlannerChat({
       });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => ({}));
-        if (data.usage) setUsage(data.usage);
+        if (data.usage) {
+          setUsage(data.usage);
+          usageFromServer = true;
+        }
         if (data.code === "AI_LIMIT") {
           setMessages((m) => m.slice(0, -1));
           throw new Error(`${data.error} ${t("Mensagem não enviada:", "Message not sent:")} “${msg}”`);
@@ -98,20 +143,32 @@ export function PlannerChat({
           if (ev.type === "status") setStatus(ev.code);
           else if (ev.type === "text") setLiveText((t) => t + ev.delta);
           else if (ev.type === "reset") setLiveText("");
+          else if (ev.type === "plan") {
+            setPlan(ev.data.plan as Plan);
+            setEvent(ev.data.event as EventSnap);
+            setPlanFresh(true);
+          }
           else if (ev.type === "error") throw new Error(ev.error);
           else if (ev.type === "done") out = ev.data as ChatOutput;
         }
       }
       if (!out) throw new Error(t("A resposta foi interrompida. Tente de novo.", "The reply was interrupted. Please try again."));
       const final = out;
-      setMessages((m) => [...m, { id: `a-${Date.now()}`, role: "assistant", content: final.reply, ui: final.ui }]);
+      setMessages((m) => [...m, { id: final.messageId ?? `a-${Date.now()}`, role: "assistant", content: final.reply, ui: final.ui, real: Boolean(final.messageId) }]);
       setConversationId(final.conversationId);
       setEventId(final.eventId);
       setEvent(final.event);
       setPlan(final.plan);
-      if (final.usage) setUsage(final.usage);
-      if (!conversationId) window.history.replaceState(null, "", `/planejar?c=${final.conversationId}`);
+      if (final.usage) {
+        setUsage(final.usage);
+        usageFromServer = true;
+      }
+      if (!conversationId) {
+        window.history.replaceState(null, "", `/planejar?c=${final.conversationId}`);
+        restored.current = true; // conversa nova: nada a restaurar
+      }
     } catch (e) {
+      if (!usageFromServer) setUsage(usageBefore); // mensagem que falhou não conta
       setError((e as Error).message);
       setInput((cur) => cur || msg); // o texto volta para a caixa: nada é descartado sem aviso
     } finally {
@@ -189,6 +246,7 @@ export function PlannerChat({
             ) : (
               <div key={m.id} className="space-y-4">
                 <div className="max-w-[92%] rounded-2xl rounded-bl-md bg-surface px-4 py-3 whitespace-pre-line">{m.content.replace(/\*\*/g, "")}</div>
+                {(m.real || !m.id.startsWith("a-")) && <AnswerFeedback messageId={m.id} initial={m.feedback} />}
                 {m.ui?.plan && (
                   <div className="lg:hidden">
                     <PlanView t={t} lang={lang} plan={{ ...m.ui.plan, items: m.ui.plan.lines.map((l) => ({ ...l, id: l.slug })) }} />
@@ -306,7 +364,15 @@ export function PlannerChat({
       <aside className="hidden lg:block">
         <div className="sticky top-20 max-h-[calc(100dvh-6rem)] space-y-4 overflow-y-auto pb-4 pr-1">
           <EventSummary event={event} />
-          {plan ? <PlanView t={t} lang={lang} plan={plan} /> : <PlanPlaceholder event={event} />}
+          {sending && !planFresh ? (
+            <PlanLoading hasPlan={Boolean(plan)} status={status}>
+              {plan && <PlanView t={t} lang={lang} plan={plan} />}
+            </PlanLoading>
+          ) : plan ? (
+            <PlanView t={t} lang={lang} plan={plan} />
+          ) : (
+            <PlanPlaceholder event={event} />
+          )}
         </div>
       </aside>
 
@@ -322,6 +388,32 @@ export function PlannerChat({
           onRemove={(id) => setSelected((prev) => { const n = new Map(prev); n.delete(id); return n; })}
           onDone={() => setSelected(new Map())}
         />
+      )}
+    </div>
+  );
+}
+
+/** Indicador enquanto a IA monta/atualiza o planejamento (pode levar alguns segundos). */
+function PlanLoading({ hasPlan, status, children }: { hasPlan: boolean; status: string | null; children?: React.ReactNode }) {
+  const { t } = useLang();
+  return (
+    <div className="relative" role="status" aria-live="polite">
+      <div className="mb-2 flex items-start gap-2.5 rounded-xl bg-maracuja-soft px-3 py-2.5 text-[#6b4800]">
+        <span className="mt-0.5 size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+        <span>
+          <span className="block text-sm font-semibold">{hasPlan ? t("Atualizando o planejamento…", "Updating the plan…") : t("Montando seu planejamento…", "Building your plan…")}</span>
+          <span className="block text-xs">{statusText(status, t)}</span>
+        </span>
+      </div>
+      {hasPlan ? (
+        <div className="pointer-events-none opacity-50">{children}</div>
+      ) : (
+        <div className="space-y-3 rounded-2xl border border-line p-5" aria-hidden>
+          {[70, 90, 55, 80, 65].map((w, i) => (
+            <div key={i} className="h-3 animate-pulse rounded-full bg-surface" style={{ width: `${w}%` }} />
+          ))}
+          <p className="pt-1 text-xs text-ink-soft">{t("Costuma levar de 5 a 15 segundos.", "It usually takes 5 to 15 seconds.")}</p>
+        </div>
       )}
     </div>
   );
@@ -403,7 +495,11 @@ export function PlanView({ plan, t, lang }: { plan: PlanLike; t: T; lang: "pt" |
                     <p className="text-sm font-medium">{categoryName({ slug: i.slug, name: i.name }, lang)}</p>
                     <p className="text-xs text-ink-soft">{t("estimativa", "estimate")} {formatBRL(i.estMin)} – {formatBRL(i.estMax)}</p>
                   </div>
-                  <span className="text-sm font-semibold" title={t("Verba sugerida", "Suggested budget")}>{formatBRL(i.allocated)}</span>
+                  {i.allocated > 0 ? (
+                    <span className="text-sm font-semibold" title={t("Verba sugerida", "Suggested budget")}>{formatBRL(i.allocated)}</span>
+                  ) : (
+                    <span className="rounded-full bg-maracuja-soft px-2 py-0.5 text-[11px] font-semibold text-[#6b4800]">{t("fora do orçamento", "outside budget")}</span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -428,11 +524,12 @@ function QuoteDialog({
   onClose: () => void; onRemove: (id: string) => void; onDone: () => void;
 }) {
   const [description, setDescription] = useState("");
-  const [result, setResult] = useState<{ ok: boolean; msg: string; needsLogin?: boolean } | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; msg: string; needsLogin?: boolean; needsVerify?: boolean } | null>(null);
   const [pending, start] = useTransition();
   const { lang, t } = useLang();
   const wdWarning = weekdayMismatch(description, eventDate, lang);
-  const next = `/planejar${conversationId ? `?c=${conversationId}` : ""}`;
+  // volta para a mesma conversa e reabre este pedido (a seleção fica salva no navegador)
+  const next = `/planejar${conversationId ? `?c=${conversationId}&pedir=1` : ""}`;
 
   useEffect(() => {
     if (loggedIn) eventBriefAction(eventId).then((t) => setDescription((d) => d || t));
@@ -486,7 +583,7 @@ function QuoteDialog({
                     ),
                   });
                   onDone();
-                } else setResult({ ok: false, msg: r.error, needsLogin: r.needsLogin });
+                } else setResult({ ok: false, msg: r.error, needsLogin: r.needsLogin, needsVerify: r.needsVerify });
               });
             }}
           >
@@ -507,7 +604,12 @@ function QuoteDialog({
               <p className="mt-1 text-xs text-ink-soft">{t("Os fornecedores selecionados recebem estes dados do evento e seu nome. Seu telefone não é exibido.", "The selected vendors receive these event details and your name. Your phone number is not shown.")}</p>
             </div>
             {wdWarning && <Alert tone="warn">{wdWarning}</Alert>}
-            {result && !result.ok && <Alert tone="error">{result.msg}</Alert>}
+            {result && !result.ok && (
+              <Alert tone="error">
+                {result.msg}
+                {result.needsVerify && <> <a className="font-semibold underline" href={`/confirmar-email?next=${encodeURIComponent(next)}`}>{t("Confirmar agora", "Confirm now")}</a></>}
+              </Alert>
+            )}
             <Button type="submit" disabled={pending || selected.length === 0} className="w-full">
               {pending ? t("Enviando…", "Sending…") : t(`Enviar ${selected.length} ${selected.length === 1 ? "solicitação" : "solicitações"}`, `Send ${selected.length} ${selected.length === 1 ? "request" : "requests"}`)}
             </Button>

@@ -9,6 +9,8 @@ export type EngineEvents = {
   onStatus?: (code: string) => void;
   onText?: (delta: string) => void;
   onReset?: () => void; // texto transmitido não era a resposta final (veio antes de ferramentas)
+  /** Planejamento e evento atualizados, enviados assim que as ferramentas terminam (antes do texto final). */
+  onPlan?: (data: { plan: unknown; event: unknown }) => void;
 };
 export type EngineRun = {
   system: { cached: string; dynamic: string };

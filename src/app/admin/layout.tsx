@@ -8,7 +8,9 @@ const NAV: { href: string; pt: string; en: string; badge?: "approvals" | "modera
   { href: "/admin/solicitacoes", pt: "Solicitações e contratações", en: "Requests and bookings" },
   { href: "/admin/avaliacoes", pt: "Avaliações", en: "Reviews" },
   { href: "/admin/categorias", pt: "Categorias", en: "Categories" },
+  { href: "/admin/ia", pt: "Assistente de IA", en: "AI assistant" },
   { href: "/admin/usuarios", pt: "Usuários e reclamações", en: "Users and complaints", badge: "moderation" },
+  { href: "/admin/lancamento", pt: "Lançamento", en: "Launch" },
 ];
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

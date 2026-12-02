@@ -13,6 +13,9 @@ import { getActiveCategories } from "@/server/services/catalog-cache";
 import { getT } from "@/server/i18n";
 import { resolveProviderLocation } from "@/server/services/locations";
 import { LIMITS, rateLimit } from "@/server/security/rate-limit";
+import { emailEnabled } from "@/server/email";
+import { TERMS_VERSION } from "@/lib/legal";
+import { sendVerificationCode } from "@/server/services/email-tokens";
 
 const schema = z
   .object({
@@ -20,7 +23,6 @@ const schema = z
     email: z.string().trim().toLowerCase().email("E-mail inválido"),
     password: z.string().min(8, "Senha com pelo menos 8 caracteres").max(128).optional(),
     phone: z.string().trim().min(10, "Telefone com DDD").max(20),
-    whatsapp: z.string().trim().max(20).optional(),
     tradeName: z.string().trim().min(2, "Informe o nome da empresa").max(80),
     docType: z.enum(["CPF", "CNPJ"]),
     document: z.string().trim(),
@@ -28,7 +30,7 @@ const schema = z
     description: z.string().trim().min(30, "Conte um pouco mais sobre seu trabalho (mín. 30 caracteres)").max(3000),
     priceMin: z.string().optional(),
     maxGuests: z.coerce.number().int().min(0).max(5000).optional(),
-    consent: z.literal("on", { message: "É preciso aceitar os termos" }),
+    consent: z.literal("on", { message: "É preciso ter 18 anos ou mais e aceitar os termos de uso" }),
   })
   .refine((d) => (d.docType === "CPF" ? isValidCPF(d.document) : isValidCNPJ(d.document)), { path: ["document"], message: "Documento inválido" });
 
@@ -39,7 +41,7 @@ const EN_ERRORS: Record<string, string> = {
   "Telefone com DDD": "Phone number with area code",
   "Informe o nome da empresa": "Enter the business name",
   "Conte um pouco mais sobre seu trabalho (mín. 30 caracteres)": "Tell us a bit more about your work (min. 30 characters)",
-  "É preciso aceitar os termos": "You need to accept the terms",
+  "É preciso ter 18 anos ou mais e aceitar os termos de uso": "You must be 18 or older and accept the terms of use",
   "Documento inválido": "Invalid document number",
 };
 
@@ -66,7 +68,7 @@ export async function providerSignupAction(_: ProviderSignupState, fd: FormData)
   if (Object.keys(fieldErrors).length || !parsed.success || !category || !loc?.ok) return { fieldErrors };
   const d = parsed.data;
 
-  const rl = rateLimit(`provsignup:${await clientIp()}`, LIMITS.signup.limit, LIMITS.signup.windowMs);
+  const rl = await rateLimit(`provsignup:${await clientIp()}`, LIMITS.signup.limit, LIMITS.signup.windowMs);
   if (!rl.ok) return { error: t("Muitos cadastros a partir desta conexão. Tente mais tarde.", "Too many sign-ups from this connection. Try again later.") };
 
   let ownerId: string;
@@ -88,18 +90,23 @@ export async function providerSignupAction(_: ProviderSignupState, fd: FormData)
     .insert(providers)
     .values({
       ownerId, slug, tradeName: d.tradeName, docType: d.docType, document: onlyDigits(d.document), responsibleName: d.responsibleName,
-      email: d.email, phone: d.phone, whatsapp: d.whatsapp ?? null, locationId: loc.id, serviceRadiusKm: d.serviceRadiusKm,
+      email: d.email, phone: d.phone, locationId: loc.id, serviceRadiusKm: d.serviceRadiusKm,
       description: d.description, priceMin: reaisToCents(d.priceMin), maxGuests: d.maxGuests || null,
       coverTone: ["violet", "emerald", "amber", "teal", "sky", "rose", "orange", "indigo"][Math.floor(Math.random() * 8)],
       status: "PENDING_REVIEW",
     })
     .returning();
   await db.insert(providerCategories).values({ providerId: prov.id, categoryId: category.id });
-  await audit(ownerId, "provider.signup", "provider", prov.id);
+  await audit(ownerId, "provider.signup", "provider", prov.id, { termsVersion: TERMS_VERSION });
   const admins = await db.query.users.findMany({ where: eq(users.role, "ADMIN"), columns: { id: true } });
   for (const a of admins) await notify(a.id, "PROVIDER_PENDING", "Novo fornecedor aguardando aprovação", d.tradeName, "/admin/fornecedores");
 
   if (!current) await createSession(ownerId);
+  // Conta nova: o código de confirmação vai para o e-mail e o painel só abre depois de digitá-lo
+  if (!current && emailEnabled()) {
+    await sendVerificationCode(ownerId, (await getT()).lang);
+    return { ok: true, next: "/confirmar-email?next=/fornecedor" };
+  }
   // Sem redirect aqui: o formulário ainda envia as fotos e o documento escolhidos (rota de upload)
   return { ok: true, next: "/fornecedor" };
 }

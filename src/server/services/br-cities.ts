@@ -86,3 +86,38 @@ export function tidyNeighborhood(s: string): string {
     .join(" ");
 }
 
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = tmp;
+    }
+  }
+  return prev[b.length];
+}
+
+/**
+ * Bairro digitado → bairro conhecido da mesma cidade, quando a grafia é quase igual
+ * (acentos, 1–2 letras trocadas) ou é o começo inequívoco do nome ("Recreio" → "Recreio dos Bandeirantes").
+ * Evita que um erro de digitação crie um bairro novo que não aparece nos filtros do catálogo.
+ */
+export function closestNeighborhood(input: string, names: string[]): string | null {
+  const n = normPlace(input);
+  if (n.length < 3) return null;
+  const exact = names.find((x) => normPlace(x) === n);
+  if (exact) return exact;
+  const tol = n.length >= 8 ? 2 : n.length >= 5 ? 1 : 0;
+  const scored = names.map((x) => ({ x, d: levenshtein(n, normPlace(x)) })).filter((s) => s.d <= tol).sort((a, b) => a.d - b.d);
+  if (scored.length && (scored.length === 1 || scored[0].d < scored[1].d)) return scored[0].x;
+  if (n.length >= 5) {
+    const pre = names.filter((x) => normPlace(x).startsWith(`${n} `));
+    if (pre.length === 1) return pre[0];
+  }
+  return null;
+}

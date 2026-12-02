@@ -1,33 +1,44 @@
-/**
- * Rate limiting em memória (janela deslizante simples).
- * Adequado para 1 instância na VPS. Ao escalar horizontalmente, trocar por Redis
- * (mesma interface) — ver docs/ARQUITETURA_TECNICA.md.
- */
-type Bucket = { hits: number[] };
-const buckets = new Map<string, Bucket>();
+import "server-only";
+import { lt, sql } from "drizzle-orm";
+import { db } from "../db";
+import { rateLimits } from "../db/schema";
 
-export function rateLimit(key: string, limit: number, windowMs: number): { ok: boolean; retryAfterSec: number } {
-  const now = Date.now();
-  const bucket = buckets.get(key) ?? { hits: [] };
-  bucket.hits = bucket.hits.filter((t) => now - t < windowMs);
-  if (bucket.hits.length >= limit) {
-    const retryAfterSec = Math.ceil((windowMs - (now - bucket.hits[0])) / 1000);
-    buckets.set(key, bucket);
-    return { ok: false, retryAfterSec };
-  }
-  bucket.hits.push(now);
-  buckets.set(key, bucket);
-  // limpeza oportunista
-  if (buckets.size > 10_000) {
-    for (const [k, b] of buckets) if (b.hits.every((t) => now - t >= windowMs)) buckets.delete(k);
-  }
+/**
+ * Limite de tentativas por janela fixa, guardado no Postgres (tabela rate_limits).
+ * Uma única instrução atômica (INSERT … ON CONFLICT) conta a tentativa e devolve o total da janela,
+ * então funciona com várias instâncias (Netlify) e com a VPS.
+ */
+export async function rateLimit(key: string, limit: number, windowMs: number): Promise<{ ok: boolean; retryAfterSec: number }> {
+  const k = key.slice(0, 200);
+  const [row] = await db
+    .insert(rateLimits)
+    .values({ key: k, count: 1, resetAt: sql`now() + ${`${windowMs} milliseconds`}::interval` })
+    .onConflictDoUpdate({
+      target: rateLimits.key,
+      set: {
+        count: sql`case when ${rateLimits.resetAt} <= now() then 1 else ${rateLimits.count} + 1 end`,
+        resetAt: sql`case when ${rateLimits.resetAt} <= now() then now() + ${`${windowMs} milliseconds`}::interval else ${rateLimits.resetAt} end`,
+      },
+    })
+    .returning({ count: rateLimits.count, resetAt: rateLimits.resetAt });
+  // limpeza ocasional das janelas vencidas
+  if (Math.random() < 0.01) await db.delete(rateLimits).where(lt(rateLimits.resetAt, sql`now() - interval '1 day'`)).catch(() => {});
+  if (row.count > limit) return { ok: false, retryAfterSec: Math.max(1, Math.ceil((row.resetAt.getTime() - Date.now()) / 1000)) };
   return { ok: true, retryAfterSec: 0 };
 }
 
 export const LIMITS = {
-  login: { limit: 8, windowMs: 15 * 60_000 },
+  login: { limit: 8, windowMs: 15 * 60_000 }, // por IP + e-mail
+  loginAccount: { limit: 15, windowMs: 15 * 60_000 }, // por e-mail, de qualquer IP (contra força bruta distribuída)
+  loginIp: { limit: 40, windowMs: 15 * 60_000 }, // por IP, qualquer conta
   signup: { limit: 5, windowMs: 60 * 60_000 },
   mediaUpload: { limit: 30, windowMs: 60 * 60_000 },
   aiChat: { limit: 30, windowMs: 60 * 60_000 }, // mensagens/hora por usuário ou visitante
   quoteRequest: { limit: 20, windowMs: 24 * 60 * 60_000 },
+  codeSendGap: { limit: 1, windowMs: 60_000 }, // um código por minuto por conta
+  codeSend: { limit: 6, windowMs: 60 * 60_000 }, // códigos por hora por conta
+  codeCheckIp: { limit: 30, windowMs: 15 * 60_000 }, // tentativas de código por IP
+  resetEmail: { limit: 3, windowMs: 60 * 60_000 }, // pedidos de redefinição por e-mail
+  resetIp: { limit: 10, windowMs: 60 * 60_000 }, // pedidos de redefinição por IP
+  accountDelete: { limit: 5, windowMs: 60 * 60_000 },
 } as const;

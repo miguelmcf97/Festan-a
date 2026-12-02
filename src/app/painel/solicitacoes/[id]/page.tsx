@@ -29,7 +29,7 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
   const q = await db.query.quoteRequests.findFirst({
     where: and(eq(quoteRequests.id, id), eq(quoteRequests.consumerId, user.id)),
     with: {
-      provider: { columns: { tradeName: true, slug: true, isDemo: true, whatsapp: true, phone: true, email: true } },
+      provider: { columns: { tradeName: true, slug: true, isDemo: true, phone: true, email: true } },
       category: true,
       event: { with: { location: true } },
       messages: { with: { author: { columns: { name: true } } }, orderBy: (m, { asc }) => [asc(m.createdAt)] },
@@ -178,7 +178,8 @@ export default async function QuoteDetail({ params, searchParams }: { params: Pr
           {showContact && (
             <Panel>
               <h2 className="font-bold">{t("Contato do fornecedor", "Vendor contact")}</h2>
-              <p className="mt-2 text-sm">{q.provider.whatsapp ?? q.provider.phone}<br />{q.provider.email}</p>
+              <p className="mt-2 text-sm">{q.provider.phone}<br />{q.provider.email}</p>
+              <p className="mt-2 text-xs text-ink-soft">{t("Para combinar detalhes, prefira as mensagens desta solicitação: fica tudo registrado aqui.", "To arrange details, prefer the messages on this request: everything stays recorded here.")}</p>
             </Panel>
           )}
           {canCancel && !cancelLowKey && (

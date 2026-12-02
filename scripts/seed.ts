@@ -11,7 +11,9 @@ import postgres from "postgres";
 import { normalizeDbUrl } from "../src/lib/db-url";
 import * as s from "../src/server/db/schema";
 
-if (process.env.APP_ENV === "production") {
+const PRODUCTION = process.env.APP_ENV === "production";
+// Em produção só existe o modo --if-empty (usado no build da Netlify), e ele nunca cria dados demo.
+if (PRODUCTION && !process.argv.includes("--if-empty")) {
   console.error("Seed de demonstração bloqueado em produção.");
   process.exit(1);
 }
@@ -154,29 +156,14 @@ const DESCRIPTIONS: Record<string, string> = {
   "pipoca-e-algodao-doce": "Carrinhos com operador, insumos inclusos e decoração temática.",
 };
 
-async function main() {
-  // --if-empty: usado no deploy de teste (Netlify) para não apagar dados criados durante os testes
-  if (process.argv.includes("--if-empty")) {
-    const [{ n }] = await client`select count(*)::int as n from categories`;
-    if (n > 0) {
-      console.log("✓ banco já tem dados — seed ignorado (--if-empty)");
-      await client.end();
-      return;
-    }
-  }
-  console.log("→ limpando tabelas (demo)…");
-  await client.unsafe(`TRUNCATE ${[
-    "audit_logs", "notifications", "transactions", "complaints", "reviews", "bookings", "proposals", "quote_messages",
-    "quote_requests", "ai_messages", "ai_conversations", "plan_items", "event_plans", "events", "availability",
-    "portfolio_items", "services", "provider_service_areas", "provider_categories", "providers", "categories",
-    "locations", "sessions", "users", "platform_settings",
-  ].join(", ")} CASCADE`);
-
-  const locs = await db
+/** Dados de referência (não são demonstração): bairros/municípios da praça e categorias. */
+async function insertReference() {
+  // alguns bairros já vêm da migração 0002: insere só os que faltam
+  await db
     .insert(s.locations)
     .values(LOCATIONS.map(([name, city, lat, lng, zone]) => ({ name, city, lat, lng, zone, slug: slug(`${name}-${city}`) })))
-    .returning();
-
+    .onConflictDoNothing({ target: s.locations.slug });
+  const locs = await db.select().from(s.locations);
   const cats = await db
     .insert(s.categories)
     .values(
@@ -187,6 +174,34 @@ async function main() {
       })),
     )
     .returning();
+  return { locs, cats };
+}
+
+async function main() {
+  // --if-empty: usado no build da Netlify para não apagar dados existentes
+  if (process.argv.includes("--if-empty")) {
+    const [{ n }] = await client`select count(*)::int as n from categories`;
+    if (n > 0) {
+      console.log("✓ banco já tem dados — seed ignorado (--if-empty)");
+      await client.end();
+      return;
+    }
+    if (PRODUCTION) {
+      await insertReference();
+      console.log("✓ produção: banco vazio — criados só os dados de referência (categorias e bairros), sem dados demo");
+      await client.end();
+      return;
+    }
+  }
+  console.log("→ limpando tabelas (demo)…");
+  await client.unsafe(`TRUNCATE ${[
+    "audit_logs", "notifications", "transactions", "complaints", "reviews", "bookings", "proposals", "quote_messages",
+    "quote_requests", "ai_messages", "ai_conversations", "plan_items", "event_plans", "events", "availability",
+    "portfolio_items", "services", "provider_service_areas", "provider_categories", "providers", "categories",
+    "locations", "sessions", "users", "platform_settings", "provider_media", "rate_limits",
+  ].join(", ")} CASCADE`);
+
+  const { locs, cats } = await insertReference();
   const catBySlug = new Map(cats.map((c) => [c.slug, c]));
 
   const pw = await bcrypt.hash("planfest123", 12);
@@ -194,23 +209,23 @@ async function main() {
   const [admin, cliente, cliente2, fornecedorUser] = await db
     .insert(s.users)
     .values([
-      { name: "Admin Planfest", email: "admin@planfest.demo", passwordHash: pw, role: "ADMIN", lgpdConsentAt: now, isDemo: true },
-      { name: "Marina Souza (demo)", email: "cliente@planfest.demo", passwordHash: pw, role: "CONSUMER", lgpdConsentAt: now, isDemo: true },
-      { name: "Rafael Lima (demo)", email: "cliente2@planfest.demo", passwordHash: pw, role: "CONSUMER", lgpdConsentAt: now, isDemo: true },
-      { name: "Paula Ventania (demo)", email: "fornecedor@planfest.demo", passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, isDemo: true },
+      { name: "Admin Planfest", email: "admin@planfest.demo", passwordHash: pw, role: "ADMIN", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true },
+      { name: "Marina Souza (demo)", email: "cliente@planfest.demo", passwordHash: pw, role: "CONSUMER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true },
+      { name: "Rafael Lima (demo)", email: "cliente2@planfest.demo", passwordHash: pw, role: "CONSUMER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true },
+      { name: "Paula Ventania (demo)", email: "fornecedor@planfest.demo", passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true },
     ])
     .returning();
 
   const created: (typeof s.providers.$inferSelect)[] = [];
   for (const [i, p] of PROVIDERS.entries()) {
     const [name, slugs, li, radius, pmin, pmax, note, ming, maxg, verified, tone, pitch] = p;
-    const owner = i === 0 ? fornecedorUser : (await db.insert(s.users).values({ name: `Responsável ${name}`, email: `fornecedor${i}@planfest.demo`, passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, isDemo: true }).returning())[0];
+    const owner = i === 0 ? fornecedorUser : (await db.insert(s.users).values({ name: `Responsável ${name}`, email: `fornecedor${i}@planfest.demo`, passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true }).returning())[0];
     const [prov] = await db
       .insert(s.providers)
       .values({
         ownerId: owner.id, slug: slug(name), tradeName: name, docType: i % 3 === 0 ? "CPF" : "CNPJ",
         document: i % 3 === 0 ? "00000000000" : "00000000000000", responsibleName: owner.name, email: `contato${i}@planfest.demo`,
-        phone: "(21) 90000-0000", whatsapp: "(21) 90000-0000", locationId: locs[li].id, serviceRadiusKm: radius,
+        phone: "(21) 90000-0000", locationId: locs[li].id, serviceRadiusKm: radius,
         description: DESCRIPTIONS[slugs[0]] ?? pitch, shortPitch: pitch, coverTone: tone,
         priceMin: pmin != null ? R(pmin) : null, priceMax: pmax != null ? R(pmax) : null, priceNote: note,
         minGuests: ming, maxGuests: maxg, status: "APPROVED", verification: verified ? "VERIFIED" : "UNVERIFIED",
@@ -229,7 +244,7 @@ async function main() {
   }
 
   // Um fornecedor pendente de aprovação e um ainda não verificado — para demonstrar o fluxo do admin
-  const pendUser = (await db.insert(s.users).values({ name: "Jorge Festas (demo)", email: "pendente@planfest.demo", passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, isDemo: true }).returning())[0];
+  const pendUser = (await db.insert(s.users).values({ name: "Jorge Festas (demo)", email: "pendente@planfest.demo", passwordHash: pw, role: "PROVIDER", lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true }).returning())[0];
   const [pend] = await db.insert(s.providers).values({
     ownerId: pendUser.id, slug: "jorge-som-e-luz", tradeName: "Jorge Som e Luz", docType: "CPF", document: "00000000000",
     responsibleName: "Jorge (demo)", email: "pendente@planfest.demo", phone: "(21) 90000-0000", locationId: locs[9].id,
@@ -250,12 +265,12 @@ async function main() {
   // e a data é a do evento + 2 dias (nada de "mesmo autor duas vezes no mesmo dia").
   const COMMENTS: Record<number, string[]> = {
     5: ["Atendimento atencioso do começo ao fim, tudo chegou no horário.", "Recomendo, os convidados elogiaram bastante.", "Superou o que foi combinado na proposta. Contrataria de novo."],
-    4: ["Entregaram o que foi combinado. Só a montagem atrasou um pouco.", "Boa comunicação pelo WhatsApp e equipe educada no dia.", "Serviço bom, com pequenos ajustes de horário no dia."],
+    4: ["Entregaram o que foi combinado. Só a montagem atrasou um pouco.", "Respondeu rápido pelo chat da Planfest e a equipe foi educada no dia.", "Serviço bom, com pequenos ajustes de horário no dia."],
     3: ["Serviço correto, mas a montagem atrasou e faltou um item combinado.", "Atendeu o básico. A comunicação antes da festa podia ser mais rápida."],
   };
   const extraReviewers = await db
     .insert(s.users)
-    .values(["Carla M.", "João P.", "Fernanda R.", "Lucas T."].map((n, i) => ({ name: `${n} (demo)`, email: `avaliador${i + 1}@planfest.demo`, passwordHash: pw, role: "CONSUMER" as const, lgpdConsentAt: now, isDemo: true })))
+    .values(["Carla M.", "João P.", "Fernanda R.", "Lucas T."].map((n, i) => ({ name: `${n} (demo)`, email: `avaliador${i + 1}@planfest.demo`, passwordHash: pw, role: "CONSUMER" as const, lgpdConsentAt: now, emailVerifiedAt: now, isDemo: true })))
     .returning();
   const reviewers = [cliente2, cliente, ...extraReviewers];
   for (const [i, prov] of created.entries()) {

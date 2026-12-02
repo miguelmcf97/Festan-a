@@ -28,7 +28,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // só no `next dev`: o indicador fica no topo para não cobrir a barra de navegação inferior do celular
   devIndicators: { position: "top-right" },
-  serverExternalPackages: ["postgres", "bcryptjs"],
+  serverExternalPackages: ["postgres", "bcryptjs", "nodemailer"],
+  // Endereço principal do site na Netlify (variável de build URL): base dos links de e-mail em
+  // produção quando APP_URL não foi definido. Vem da Netlify, nunca da requisição.
+  env: { NETLIFY_SITE_URL: process.env.URL ?? "" },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

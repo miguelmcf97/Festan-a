@@ -10,7 +10,7 @@ Marketplace de serviços para festas e eventos com consultora de planejamento po
 4. **Nada financeiro fictício apresentado como real.** O MVP não processa pagamentos; não grave em `transactions` até a integração real (Fase 4).
 5. **Dados de demonstração sempre identificados** (`is_demo = true` + selo "Demonstração"). O seed é bloqueado em produção.
 6. **Segurança antes de velocidade:** toda página/ação privada chama `requireUser(roles)` e filtra pelo dono; entradas validadas com zod; nada de dados pessoais em URL; CPF/CNPJ nunca público.
-7. **Produção é sagrada:** nenhuma operação destrutiva, migração manual ou deploy em produção sem autorização explícita do fundador. Use homologação primeiro (`scripts/deploy.sh staging`).
+7. **Produção é sagrada:** nenhuma operação destrutiva, migração manual ou deploy em produção sem autorização explícita do fundador. Produção = Netlify (branch `main`); valide antes no deploy preview do PR.
 8. **Decisões estratégicas** (modelo de cobrança, mudança de stack, nova praça) → apresentar alternativas e pedir aprovação.
 
 ## Stack e comandos
@@ -44,8 +44,16 @@ Mudou o schema? `npm run db:generate` (gera SQL em `drizzle/`), revise o SQL, ro
 - Formulários não podem perder o que foi digitado em caso de erro: use `KeepForm` (ações com `useActionState`) ou `StatefulForm` (ação devolve `{ error }`). Não use `?erro=` em formulários longos — mudar a query string remonta a página.
 - Local do fornecedor é livre dentro do estado do RJ (`resolveProviderLocation`; estados aceitos em `PROVIDER_UFS`; municípios do IBGE em `src/server/data/`); listas do cliente e IA usam só `locations.curated = true` (`getActiveLocations`).
 - Fotos e documentos de fornecedor ficam em `provider_media` (bytea) e são servidos por `/api/midia/{id}`; nunca carregue a coluna `bytes` em listagens.
+- Valores em reais no texto da IA passam por `stripUnbackedAmounts` (só valores do servidor ou da pessoa). Verba por serviço nunca abaixo do mínimo estimado (`allocateBudget`).
+- Saldo de mensagens da IA é por origem da conversa (`origin_anon_key`): conversa de visitante mantém o saldo de visitante após o login.
+- Sem campos de WhatsApp/Instagram: a conversa cliente ↔ fornecedor fica nas mensagens da solicitação.
+- E-mail: envio só por `sendMail` (`src/server/email.ts`; Resend ou SMTP; `MAIL_OUTBOX_DIR` nos testes). Links em e-mails sempre com `appBaseUrl()` (APP_URL), nunca com o cabeçalho Host. Códigos e tokens só como hash (`email_tokens`). Conta com e-mail não confirmado não passa de `requireUser` quando há envio configurado.
+- LGPD: dados novos coletados → atualize `/privacidade` (finalidade, base legal, prazo), `exportUserData` e `anonymizeAccount` (`src/server/services/account.ts`) no mesmo commit. Mudou termos/política? Troque `TERMS_VERSION`. Identificação do controlador vem de `LEGAL_*` (`src/lib/legal.ts`). Revisão em `docs/REVISAO_JURIDICA_LGPD.md`.
+- Banco: o build de produção marca o banco (`app_meta`) e `scripts/db-guard.ts` impede prévias de migrar nele; prévias usam a branch `preview` do Neon (`docs/ARQUITETURA_TECNICA.md` §7.1).
+- Segurança: redirecionamentos só com `safeInternalPath`; limites com `rateLimit` (banco, assíncrono); IP do cliente só por `clientIp()`; POST em rotas de API confere `sameOrigin`. Rode `tests/security_test.py` ao mexer em autenticação, uploads ou rotas.
+- Dados demo: nunca em produção; removidos em Administração → Lançamento (`purgeDemoData`).
 - **Mobile first (abaixo de 768px a interface é de aplicativo):** barra inferior por perfil em `src/components/app-nav.tsx` (5 destinos + menu "Mais"; contadores de `navBadges`); folhas inferiores com `ResponsiveSheet`/`SheetTrigger` (`mobile-sheet.tsx` — mesmo DOM no desktop, sem duplicar formulários); ação principal ao alcance do polegar com `MobileActionBar`; abas roláveis com `ScrollTabs` (`mobile-ui.tsx`); tabelas viram cards com `class="table-cards"` + `data-label` nas células. Elementos fixos/aderentes usam `var(--tabbar-h)` e `var(--header-h)`. Alvos de toque ≥ 44px e campos com 16px no celular (o iOS dá zoom abaixo disso). Ajustes só de celular usam `max-md:` para não mexer no desktop. Teste em 390px: `python3 tests/e2e_mobile.py`.
-- Alterou comportamento da IA? Crie nova `PROMPT_VERSION` e rode a avaliação de `docs/PLANO_DE_TESTES.md` §3.
+- Alterou comportamento da IA? Crie nova `PROMPT_VERSION` e rode a avaliação de `docs/PLANO_DE_TESTES.md` §3. As respostas mal avaliadas pelas pessoas (Administração → Assistente de IA) são a fonte para as próximas versões.
 - Novas regras de negócio: atualize `docs/REGRAS_DE_NEGOCIO.md` no mesmo commit.
 
 ## Documentação
@@ -55,5 +63,5 @@ Mudou o schema? `npm run db:generate` (gera SQL em `drizzle/`), revise o SQL, ro
 ## Pendências conhecidas
 
 - Código do protótipo original (Lovable "Festança") não foi importado: o repositório GitHub `Festan-a` estava vazio. Para portar componentes, conectar o projeto Lovable ao GitHub.
-- E-mail/WhatsApp, login Google, recuperação de senha, pagamentos: ver `docs/ROADMAP_DE_CRESCIMENTO.md`.
-- Textos de termos e privacidade são minutas — revisão jurídica antes do lançamento.
+- Login Google, notificações por e-mail das solicitações, pagamentos: ver `docs/ROADMAP_DE_CRESCIMENTO.md`.
+- Termos e privacidade revisados em 01/12/2026 (`docs/REVISAO_JURIDICA_LGPD.md`); falta validação de advogado e o preenchimento de `LEGAL_*`, DPAs e ECA Digital (seção 3 do documento).

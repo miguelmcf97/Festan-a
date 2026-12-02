@@ -7,6 +7,7 @@ import { getT } from "@/server/i18n";
 import { MEDIA_LIMITS, mediaUrl, sniffType } from "@/server/services/media";
 import { MAX_PROVIDER_PHOTOS, myProvider } from "@/server/services/providers";
 import { LIMITS, rateLimit } from "@/server/security/rate-limit";
+import { sameOrigin } from "@/server/security/origin";
 
 export const maxDuration = 30;
 
@@ -17,11 +18,12 @@ export const maxDuration = 30;
  */
 export async function POST(req: Request) {
   const { t } = await getT();
+  if (!sameOrigin(req)) return NextResponse.json({ error: "Origem não permitida." }, { status: 403 });
   const user = await getCurrentUser();
   if (!user || user.role !== "PROVIDER") return NextResponse.json({ error: t("Entre com sua conta de fornecedor.", "Sign in with your vendor account.") }, { status: 401 });
   const prov = await myProvider(user.id);
   if (!prov) return NextResponse.json({ error: t("Cadastre sua empresa primeiro.", "Register your business first.") }, { status: 400 });
-  const rl = rateLimit(`media:${user.id}`, LIMITS.mediaUpload.limit, LIMITS.mediaUpload.windowMs);
+  const rl = await rateLimit(`media:${user.id}`, LIMITS.mediaUpload.limit, LIMITS.mediaUpload.windowMs);
   if (!rl.ok) return NextResponse.json({ error: t("Muitos envios seguidos. Tente de novo em alguns minutos.", "Too many uploads in a row. Try again in a few minutes.") }, { status: 429 });
 
   const form = await req.formData().catch(() => null);
