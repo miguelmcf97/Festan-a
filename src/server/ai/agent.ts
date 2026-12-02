@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db";
 import { aiConversations, aiMessages, eventPlans, events } from "../db/schema";
@@ -20,6 +21,8 @@ export type ChatOutput = {
   conversationId: string;
   eventId: string;
   reply: string;
+  /** id da resposta salva (para a pessoa avaliar "ajudou / não ajudou") */
+  messageId: string;
   engine: string;
   ui: UiPayload;
   event: Awaited<ReturnType<typeof eventSnapshot>>;
@@ -201,6 +204,7 @@ export async function chat(input: {
     if (!counted) await notCounted();
 
     const cost = costMicroUsd(engine.model, result.inputTokens, result.outputTokens);
+    const assistantId = randomUUID();
     const [, , planOut] = await Promise.all([
       db.insert(aiMessages).values([
         ...result.toolCalls.map((tc) => ({
@@ -211,8 +215,10 @@ export async function chat(input: {
           payload: tc.result as never,
         })),
         {
+          id: assistantId,
           conversationId: convId,
           role: "ASSISTANT" as const,
+          promptVersion: PROMPT_VERSION,
           content: reply,
           payload: ui as never,
           inputTokens: result.inputTokens,
@@ -243,6 +249,7 @@ export async function chat(input: {
       conversationId: convId,
       eventId,
       reply,
+      messageId: assistantId,
       engine: engine.id,
       ui,
       event: eventOut,
@@ -358,7 +365,7 @@ export async function loadConversation(conversationId: string, userId: string | 
     eventId: conv.eventId,
     messages: conv.messages
       .filter((m) => m.role !== "TOOL")
-      .map((m) => ({ id: m.id, role: m.role === "USER" ? ("user" as const) : ("assistant" as const), content: m.content, ui: (m.payload ?? null) as UiPayload | null })),
+      .map((m) => ({ id: m.id, role: m.role === "USER" ? ("user" as const) : ("assistant" as const), content: m.content, ui: (m.payload ?? null) as UiPayload | null, feedback: m.feedback ?? null })),
     event: await eventSnapshot(conv.eventId),
     plan: await serializePlan(conv.eventId),
   };

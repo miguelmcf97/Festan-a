@@ -52,7 +52,7 @@ Mudou o schema? `npm run db:generate` (gera SQL em `drizzle/`), revise o SQL, ro
 - Banco: o build de produção marca o banco (`app_meta`) e `scripts/db-guard.ts` impede prévias de migrar nele; prévias usam a branch `preview` do Neon (`docs/ARQUITETURA_TECNICA.md` §7.1).
 - Segurança: redirecionamentos só com `safeInternalPath`; limites com `rateLimit` (banco, assíncrono); IP do cliente só por `clientIp()`; POST em rotas de API confere `sameOrigin`. Rode `tests/security_test.py` ao mexer em autenticação, uploads ou rotas.
 - Dados demo: nunca em produção; removidos em Administração → Lançamento (`purgeDemoData`).
-- Alterou comportamento da IA? Crie nova `PROMPT_VERSION` e rode a avaliação de `docs/PLANO_DE_TESTES.md` §3.
+- Alterou comportamento da IA? Crie nova `PROMPT_VERSION` e rode a avaliação de `docs/PLANO_DE_TESTES.md` §3. As respostas mal avaliadas pelas pessoas (Administração → Assistente de IA) são a fonte para as próximas versões.
 - Novas regras de negócio: atualize `docs/REGRAS_DE_NEGOCIO.md` no mesmo commit.
 
 ## Documentação

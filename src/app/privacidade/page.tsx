@@ -9,8 +9,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Política de privacidade", "Privacy policy") };
 }
 
-const DATE_PT = "1º de dezembro de 2026";
-const DATE_EN = "December 1, 2026";
+const DATE_PT = "2 de dezembro de 2026";
+const DATE_EN = "December 2, 2026";
 
 export default async function Privacidade() {
   const { lang } = await getT();
@@ -71,6 +71,7 @@ function Portugues({ l }: { l: LegalInfo }) {
             <tr><td>Segurança da plataforma: limites de tentativas, prevenção a fraudes, verificação de documento e contato de fornecedores, moderação de avaliações.</td><td>Legítimo interesse (art. 7º, IX), sempre limitado ao necessário.</td></tr>
             <tr><td>Guardar registros de acesso (IP, data e hora).</td><td>Obrigação legal — Marco Civil da Internet, art. 15 (art. 7º, II).</td></tr>
             <tr><td>Guardar o histórico de negociações depois que uma conta é excluída.</td><td>Exercício regular de direitos em processo (art. 7º, VI) e art. 16 da LGPD.</td></tr>
+            <tr><td>Melhorar a assistente de IA a partir das avaliações “ajudou / não ajudou” das respostas.</td><td>Legítimo interesse (art. 7º, IX). A equipe lê só a pergunta, a resposta e o comentário avaliados, sem nome nem contato.</td></tr>
             <tr><td>Enviar dicas e novidades por e-mail.</td><td>Consentimento (art. 7º, I), que você pode retirar a qualquer momento em Minha conta.</td></tr>
           </tbody>
         </table>
@@ -83,6 +84,7 @@ function Portugues({ l }: { l: LegalInfo }) {
         <>
           <p>As mensagens do planejamento são enviadas à Anthropic, PBC (Estados Unidos), contratada como operadora para gerar as respostas. Pelos termos comerciais da Anthropic, os dados enviados pela API não são usados para treinar modelos e são apagados em até 30 dias, salvo exceções previstas nesses termos (como a apuração de uso indevido).</p>
           <p>Os valores do planejamento são calculados pelo nosso servidor e sempre aparecem como <strong>estimativa</strong>. A IA só recomenda fornecedores cadastrados na plataforma. Recomendações e ordenação de fornecedores são automatizadas: você pode pedir a revisão delas por uma pessoa (art. 20 da LGPD) pelo canal do encarregado.</p>
+          <p>Abaixo de cada resposta você pode dizer se ela ajudou. Respostas marcadas como “não ajudou” (e o comentário, se você escrever um) são lidas pela equipe para melhorar a assistente, sem seu nome ou contato. Avaliar é opcional.</p>
           <p>Não escreva na conversa CPF, endereço completo, dados bancários, informações de saúde ou o nome completo de crianças: nada disso é necessário para planejar a festa.</p>
         </>
       ),
@@ -220,6 +222,7 @@ function English({ l }: { l: LegalInfo }) {
           <li>Email confirmation, password recovery and account notices — performance of a contract (art. 7, V).</li>
           <li>Platform security, fraud prevention, vendor verification and review moderation — legitimate interest (art. 7, IX).</li>
           <li>Access logs (IP, date and time) — legal obligation under Brazil’s Internet Civil Framework, art. 15 (art. 7, II).</li>
+          <li>Improving the AI assistant from “helpful / not helpful” ratings — legitimate interest (art. 7, IX); the team reads only the rated question, answer and comment, without name or contact.</li>
           <li>Keeping negotiation history after an account is deleted — exercise of rights in legal proceedings (art. 7, VI; art. 16).</li>
           <li>Tips and news by email — consent (art. 7, I), which you can withdraw at any time in My account.</li>
         </ul>
@@ -232,6 +235,7 @@ function English({ l }: { l: LegalInfo }) {
         <>
           <p>Planning messages are sent to Anthropic, PBC (United States), hired as a processor to generate replies. Under Anthropic’s commercial terms, API data is not used to train models and is deleted within 30 days, except as those terms provide (such as investigating misuse).</p>
           <p>Plan amounts are calculated by our server and always shown as <strong>estimates</strong>. The AI only recommends vendors registered on the platform. Recommendations and vendor ranking are automated; you can ask for human review (LGPD art. 20) through the DPO channel.</p>
+          <p>Below each answer you can say whether it helped. Answers marked “not helpful” (and your comment, if any) are read by the team to improve the assistant, without your name or contact. Rating is optional.</p>
           <p>Don’t type your CPF, full address, bank details, health information or a child’s full name in the chat.</p>
         </>
       ),

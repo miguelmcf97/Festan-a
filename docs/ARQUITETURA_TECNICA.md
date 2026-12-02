@@ -178,6 +178,11 @@ Sem uma destas configurações o site não envia e-mails: a confirmação fica d
 - **Conferir:** Administração → Lançamento → "Enviar e-mail de teste" mostra o erro do provedor, se houver. Links dos e-mails usam `APP_URL` ou, na Netlify, o endereço principal do site.
 - "Esqueci minha senha" só envia para contas **ativas e reais** (contas demo e suspensas não recebem).
 
+### 7.3 Chave da IA em produção
+
+- Sem `ANTHROPIC_API_KEY` própria, a Netlify injeta a do **AI Gateway** (`ANTHROPIC_API_KEY` + `ANTHROPIC_BASE_URL`) e o SDK usa sozinho: a IA funciona, mas o custo sai dos **créditos da Netlify** (plano gratuito: 300 créditos/mês, US$ 1 = 180 créditos), os mesmos que pagam os deploys (15 créditos cada). Créditos esgotados param o site.
+- Recomendado ao divulgar: chave própria da Anthropic (console.anthropic.com, créditos pré-pagos e limite de gasto) em `ANTHROPIC_API_KEY` (secreta) na Netlify. Com ela definida, a Netlify deixa de injetar a do gateway.
+
 ## 8. Caminho de escala
 
 1. Rate limiting e sessões em Redis (necessário ao rodar mais de uma instância).

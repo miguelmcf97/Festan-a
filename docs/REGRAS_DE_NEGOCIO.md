@@ -169,3 +169,10 @@ Estados finais (COMPLETED, CANCELLED, DECLINED) não aceitam mensagens nem trans
 | Negociações de conta excluída | até 5 anos, sem nome nem contato |
 
 Executado por `runRetention()` no máximo uma vez por dia (após uma resposta do site ou pelo `/api/cron/lembretes`). Política completa em `/privacidade`; versão dos termos em `src/lib/legal.ts` (`TERMS_VERSION`).
+
+## Assistente de IA: avaliação das respostas (desde 02/12/2026)
+
+- Abaixo de cada resposta da IA: "Esta resposta ajudou?" (👍 Sim / 👎 Não, com comentário opcional de até 500 caracteres). Só quem conversou avalia (`/api/ai/avaliacao`, mesma origem, 60 avaliações/hora por IP). Pode trocar a avaliação.
+- Cada resposta guarda a `PROMPT_VERSION` que a gerou. Administração → Assistente de IA mostra uso e custo de 30 dias, % de respostas que ajudaram por versão do prompt e as respostas que não ajudaram (pergunta, resposta e comentário, sem nome nem contato).
+- Ciclo de melhoria: ler as respostas mal avaliadas → ajustar `prompts.ts` → nova `PROMPT_VERSION` → avaliação do `docs/PLANO_DE_TESTES.md` §3 → comparar a % por versão.
+- Base legal: legítimo interesse (política de privacidade, versão 2026-12-02).

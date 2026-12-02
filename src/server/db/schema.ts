@@ -435,6 +435,12 @@ export const aiMessages = pgTable(
     payload: jsonb("payload"),
     inputTokens: integer("input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull().default(0),
+    /** Avaliação da pessoa sobre a resposta da IA: 1 = ajudou, -1 = não ajudou. */
+    feedback: integer("feedback"),
+    feedbackNote: text("feedback_note"),
+    feedbackAt: timestamp("feedback_at", { withTimezone: true }),
+    /** Versão do prompt que gerou a resposta (para comparar versões pela avaliação). */
+    promptVersion: text("prompt_version"),
     createdAt: createdAt(),
   },
   (t) => [index("ai_msg_conv_idx").on(t.conversationId, t.createdAt)],

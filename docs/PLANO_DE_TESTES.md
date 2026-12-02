@@ -137,3 +137,7 @@ Roteiro de lançamento: `python3 tests/e2e_lancamento.py` (conta real vira admin
 `scripts/db-guard.ts`: testado com `CONTEXT=deploy-preview` contra banco marcado (build interrompido), sem marca (segue) e com `ALLOW_PREVIEW_ON_PRODUCTION_DB=1` (segue com aviso).
 
 As suítes anteriores (`e2e.py`, `e2e_qa_2026_11_28.py`, `e2e_cadastro_2026_11_30.py`, `e2e_qa2_2026_11_30.py`, `e2e_lancamento.py`) rodam com `APP_ENV=staging` e sem `MAIL_OUTBOX_DIR` (envio desligado → cadastro vai direto ao painel).
+
+## Avaliação das respostas da IA — 02/12/2026
+
+`python3 tests/e2e_ia_avaliacao_2026_12_02.py` (servidor com `APP_ENV=staging AI_PROVIDER=demo-rules`, seed recém-rodado): botão "Esta resposta ajudou?", comentário gravado com a versão do prompt, avaliação mantida ao reabrir, outra pessoa e outra origem recusadas (404/403) e a tela Administração → Assistente de IA.

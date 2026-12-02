@@ -46,7 +46,7 @@ export async function exportUserData(userId: string) {
     db.query.aiConversations.findMany({
       where: eq(aiConversations.userId, userId),
       columns: { id: true, createdAt: true, eventId: true },
-      with: { messages: { columns: { role: true, content: true, createdAt: true } } },
+      with: { messages: { columns: { role: true, content: true, createdAt: true, feedback: true, feedbackNote: true } } },
     }),
     db.query.quoteRequests.findMany({
       where: eq(quoteRequests.consumerId, userId),

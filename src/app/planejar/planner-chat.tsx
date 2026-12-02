@@ -13,8 +13,9 @@ import type { ChatOutput } from "@/server/ai/agent";
 import type { UiPayload } from "@/server/ai/tools";
 import type { ProviderCard as Card } from "@/server/services/search";
 import { eventBriefAction, requestQuotesAction } from "./actions";
+import { AnswerFeedback } from "./answer-feedback";
 
-type Msg = { id: string; role: "user" | "assistant"; content: string; ui?: UiPayload | null };
+type Msg = { id: string; role: "user" | "assistant"; content: string; ui?: UiPayload | null; feedback?: number | null; real?: boolean };
 type Plan = ChatOutput["plan"];
 type EventSnap = ChatOutput["event"];
 type Selected = { provider: Card; categorySlug: string; categoryName: string; budget: number | null };
@@ -153,7 +154,7 @@ export function PlannerChat({
       }
       if (!out) throw new Error(t("A resposta foi interrompida. Tente de novo.", "The reply was interrupted. Please try again."));
       const final = out;
-      setMessages((m) => [...m, { id: `a-${Date.now()}`, role: "assistant", content: final.reply, ui: final.ui }]);
+      setMessages((m) => [...m, { id: final.messageId ?? `a-${Date.now()}`, role: "assistant", content: final.reply, ui: final.ui, real: Boolean(final.messageId) }]);
       setConversationId(final.conversationId);
       setEventId(final.eventId);
       setEvent(final.event);
@@ -245,6 +246,7 @@ export function PlannerChat({
             ) : (
               <div key={m.id} className="space-y-4">
                 <div className="max-w-[92%] rounded-2xl rounded-bl-md bg-surface px-4 py-3 whitespace-pre-line">{m.content.replace(/\*\*/g, "")}</div>
+                {(m.real || !m.id.startsWith("a-")) && <AnswerFeedback messageId={m.id} initial={m.feedback} />}
                 {m.ui?.plan && (
                   <div className="lg:hidden">
                     <PlanView t={t} lang={lang} plan={{ ...m.ui.plan, items: m.ui.plan.lines.map((l) => ({ ...l, id: l.slug })) }} />
