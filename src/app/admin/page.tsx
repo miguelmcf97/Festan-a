@@ -164,6 +164,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
           </div>
           <Button size="sm" variant="dark">{t("Salvar limite", "Save limit")}</Button>
         </form>
+        <Link href="/admin/ia" className="mt-3 inline-block text-sm font-semibold text-pitanga">{t("Ver custos, uso e avaliações da IA →", "See AI costs, usage and ratings →")}</Link>
       </Panel>
       <div className="space-y-6 md:space-y-8">
         {sections.map((s) => (
