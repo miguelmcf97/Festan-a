@@ -3,6 +3,8 @@ import { sql } from "drizzle-orm";
 import { Flash } from "@/components/status";
 import { Button, Input, PageTitle, Panel } from "@/components/ui";
 import Link from "next/link";
+import { BadgeCheck, CalendarClock, MessageSquareWarning, Star } from "lucide-react";
+import { TodoRow } from "@/components/mobile-ui";
 import { formatBRL } from "@/lib/format";
 import { plural } from "@/lib/plural";
 import { db } from "@/server/db";
@@ -111,20 +113,43 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
     },
   ];
 
+  const queue = [
+    { href: "/admin/fornecedores?aba=aprovar", icon: BadgeCheck, n: Number(k.providers_pending), label: pl(k.providers_pending, ["fornecedor aguardando aprovação", "fornecedores aguardando aprovação"], ["vendor waiting for approval", "vendors waiting for approval"]), tone: "pitanga" as const },
+    { href: "/admin/avaliacoes", icon: Star, n: Number(k.reviews_pending), label: pl(k.reviews_pending, ["avaliação para moderar", "avaliações para moderar"], ["review to moderate", "reviews to moderate"]), tone: "maracuja" as const },
+    { href: "/admin/usuarios", icon: MessageSquareWarning, n: Number(k.complaints_open), label: pl(k.complaints_open, ["reclamação aberta", "reclamações abertas"], ["open complaint", "open complaints"]), tone: "pitanga" as const },
+    { href: "/admin/solicitacoes?aba=contratacoes&status=PENDING_CONFIRMATION", icon: CalendarClock, n: Number(k.reservations), label: pl(k.reservations, ["reserva aguardando o fornecedor", "reservas aguardando o fornecedor"], ["reservation waiting for the vendor", "reservations waiting for the vendor"]), tone: "maracuja" as const },
+  ];
+  const pendingTotal = queue.reduce((a, q) => a + q.n, 0);
+  // `pl` já devolve "N rótulo": o número vai em destaque, então tiramos o prefixo
+  const strip = (txt: string) => txt.replace(/^\S+\s/, "");
+
   return (
-    <>
+    <div className="flex flex-col">
       <Flash ok={sp.ok} erro={sp.erro} />
       <PageTitle
         title={t("Indicadores do marketplace", "Marketplace metrics")}
         subtitle={real ? t("Sem dados de demonstração: só usuários, fornecedores e pedidos reais.", "Without demo data: only real users, vendors and requests.") : t("Inclui dados de demonstração (contas e fornecedores marcados como demo).", "Includes demo data (accounts and vendors flagged as demo).")}
         actions={
-          <div className="flex items-center gap-1 rounded-full bg-surface p-1 text-sm" role="group" aria-label={t("Dados de demonstração", "Demo data")}>
+          <div className="flex items-center gap-1 rounded-full bg-surface p-1 text-sm max-md:w-full max-md:[&_a]:flex-1 max-md:[&_a]:text-center" role="group" aria-label={t("Dados de demonstração", "Demo data")}>
             <Link href="/admin" aria-current={!real ? "true" : undefined} className={`rounded-full px-3 py-1.5 font-semibold ${!real ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>{t("Com dados demo", "With demo data")}</Link>
             <Link href="/admin?demo=0" aria-current={real ? "true" : undefined} className={`rounded-full px-3 py-1.5 font-semibold ${real ? "bg-ink text-white" : "text-ink-soft hover:text-ink"}`}>{t("Só dados reais", "Real data only")}</Link>
           </div>
         }
       />
-      <Panel className="mb-8">
+      {/* Fila de trabalho: o que precisa de uma decisão do admin agora */}
+      <section className="mb-6 md:mb-8" aria-labelledby="fila-title">
+        <h2 id="fila-title" className="text-xl font-bold">
+          {t("Fila de trabalho", "Work queue")}{" "}
+          {pendingTotal > 0 && <span className="rounded-full bg-pitanga px-2 align-middle text-sm text-white">{pendingTotal}</span>}
+        </h2>
+        <ul className="mt-3 divide-y divide-line overflow-hidden rounded-2xl border border-line md:grid md:grid-cols-2 md:divide-y-0 md:[&>li:nth-child(n+3)]:border-t md:[&>li:nth-child(odd)]:border-r md:[&>li]:border-line">
+          {queue.map((q) => (
+            <TodoRow key={q.href} href={q.href} icon={q.icon} count={q.n} label={strip(q.label)} tone={q.tone} />
+          ))}
+        </ul>
+      </section>
+
+      <Panel className="mb-8 max-md:order-last max-md:mb-0 max-md:mt-8">
         <h2 className="text-xl font-bold">{t("Assistente de IA", "AI assistant")}</h2>
         <p className="mt-1 text-sm text-ink-soft">
           {t(
@@ -132,23 +157,24 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
             "How many messages each customer can send to the assistant, across all conversations. Fewer messages = lower AI cost. Admins have no limit. Use 0 to turn the AI off for customers.",
           )}
         </p>
-        <form action={aiLimitAction} className="mt-3 flex flex-wrap items-end gap-3">
+        <form action={aiLimitAction} className="mt-3 flex items-end gap-3">
           <div className="space-y-1.5">
             <label htmlFor="ai-limit" className="block text-sm font-semibold">{t("Mensagens por cliente", "Messages per customer")}</label>
             <Input id="ai-limit" name="limit" type="number" min={0} max={100} defaultValue={aiLimit} className="w-32" required />
           </div>
           <Button size="sm" variant="dark">{t("Salvar limite", "Save limit")}</Button>
         </form>
+        <Link href="/admin/ia" className="mt-3 inline-block text-sm font-semibold text-pitanga">{t("Ver custos, uso e avaliações da IA →", "See AI costs, usage and ratings →")}</Link>
       </Panel>
-      <div className="space-y-8">
+      <div className="space-y-6 md:space-y-8">
         {sections.map((s) => (
           <section key={s.title}>
             <h2 className="text-xl font-bold">{s.title}</h2>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
               {s.items.map((i) => (
-                <div key={i.label} className="rounded-2xl border border-line p-4">
-                  <p className="font-display text-3xl font-bold">{i.value}</p>
-                  <p className="text-sm font-medium">{i.label}</p>
+                <div key={i.label} className="rounded-2xl border border-line p-3.5 sm:p-4">
+                  <p className="font-display text-3xl font-bold max-sm:break-words max-sm:text-2xl">{i.value}</p>
+                  <p className="text-sm font-medium max-sm:text-[0.8rem] max-sm:leading-snug">{i.label}</p>
                   {i.hint && <p className="mt-0.5 text-xs text-ink-soft">{i.hint}</p>}
                 </div>
               ))}
@@ -156,6 +182,6 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
           </section>
         ))}
       </div>
-    </>
+    </div>
   );
 }

@@ -42,6 +42,14 @@ with sync_playwright() as p:
     expect(adm.get_by_text("Queria sugestões de buffet vegano")).to_be_visible()
     expect(adm.get_by_text(re.compile(r"Aniversário de 30 anos em Botafogo"))).to_be_visible()
     ok("Administração → Assistente de IA mostra pergunta, resposta e comentário")
+    expect(adm.get_by_role("heading", name="Custos", exact=True)).to_be_visible()
+    expect(adm.get_by_text("Sem chave: modo demonstração")).to_be_visible()
+    for txt in ["Gasto no mês", "Projeção do mês", "Por conversa (30 dias)", "Custo por dia (últimos 14 dias)"]:
+        expect(adm.get_by_text(txt).first).to_be_visible()
+    adm.screenshot(path="/tmp/admin_ia.png", full_page=True)
+    ok("seção de custos: origem da chave, gasto e projeção do mês, custo por conversa e por dia")
+    adm.goto(f"{B}/admin"); expect(adm.get_by_role("link", name=re.compile("Ver custos, uso e avaliações da IA"))).to_be_visible()
+    ok("Indicadores levam aos custos da IA")
     br.close()
 
 assert not errors, errors

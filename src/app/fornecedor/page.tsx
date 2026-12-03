@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
-import { CalendarDays } from "lucide-react";
+import { BellRing, CalendarDays, ChevronRight, Eye, Inbox, PencilLine } from "lucide-react";
+import { QuickAction, ScrollTabs } from "@/components/mobile-ui";
 import { QuoteStatus } from "@/components/status";
 import { Alert, Badge, EmptyState, LinkButton, PageTitle, Stars } from "@/components/ui";
 import { eventDateLabel, eventTypeLabel, formatBRL, formatDate, formatDateTime, locationLabel } from "@/lib/format";
@@ -59,6 +60,12 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
   const booked = all.filter((q) => ["BOOKED", "COMPLETED"].includes(q.status));
   const bookedValue = booked.reduce((s, q) => s + (q.proposals.find((p) => p.status === "ACCEPTED")?.amount ?? 0), 0);
   const quoted = all.filter((q) => q.proposals.length > 0).length;
+  // Pendências: reservas que o fornecedor precisa confirmar (com prazo) e pedidos novos sem resposta
+  const toConfirm = all.flatMap((q) => {
+    const b = q.proposals.find((p) => p.booking?.status === "PENDING_CONFIRMATION")?.booking;
+    return b ? [{ q, deadline: bookingDeadline(b) }] : [];
+  });
+  const fresh = all.filter((q) => q.status === "NEW");
   const kpis = [
     { label: t("Solicitações (30 dias)", "Requests (30 days)"), value: String(last30.length) },
     { label: t("Taxa de resposta (30 dias)", "Response rate (30 days)"), value: last30.length ? `${Math.round((responded / last30.length) * 100)}%` : "—" },
@@ -67,12 +74,12 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-8">
+    <div className="mx-auto max-w-6xl px-4 pt-5 md:pt-8">
       <PageTitle
         title={prov.tradeName}
         subtitle={prov.categories.map((c) => categoryName(c.category, lang)).join(", ")}
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="hidden flex-wrap gap-2 md:flex">
             <LinkButton href={`/fornecedores/${prov.slug}`} variant="outline" size="sm">{t("Ver perfil público", "View public profile")}</LinkButton>
             <LinkButton href="/fornecedor/agenda" variant="outline" size="sm"><CalendarDays className="size-4" aria-hidden /> {t("Agenda", "Calendar")}</LinkButton>
             <LinkButton href="/fornecedor/perfil" variant="dark" size="sm">{t("Editar perfil e serviços", "Edit profile and services")}</LinkButton>
@@ -88,11 +95,54 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
         <div className="mb-6"><Alert tone="error">{t("Seu cadastro não foi aprovado. Revise os dados do perfil e fale com o suporte.", "Your sign-up was not approved. Review your profile details and contact support.")}</Alert></div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Celular: primeiro o que precisa de resposta, depois atalhos */}
+      {(toConfirm.length > 0 || fresh.length > 0) && (
+        <section className="mb-5 md:hidden" aria-labelledby="todo-title">
+          <h2 id="todo-title" className="mb-2 text-lg font-bold">{t("Precisa de você", "Needs your attention")}</h2>
+          <ul className="space-y-2">
+            {toConfirm.map(({ q, deadline }) => {
+              const late = deadline.getTime() < Date.now();
+              return (
+                <li key={q.id}>
+                  <Link href={`/fornecedor/oportunidades/${q.id}`} className={`flex items-center gap-3 rounded-2xl p-3.5 ${late ? "bg-pitanga-soft" : "bg-maracuja-soft"}`}>
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white"><BellRing className={`size-5 ${late ? "text-pitanga" : "text-[#7a5300]"}`} aria-hidden /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold">{t("Confirmar contratação", "Confirm booking")}</span>
+                      <span className="block truncate text-sm text-ink-soft">
+                        {eventTypeLabel(q.event.type, lang)} · {late ? t("prazo vencido", "deadline passed") : `${t("até", "by")} ${formatDateTime(deadline, lang)}`}
+                      </span>
+                    </span>
+                    <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+                  </Link>
+                </li>
+              );
+            })}
+            {fresh.length > 0 && (
+              <li>
+                <Link href={fresh.length === 1 ? `/fornecedor/oportunidades/${fresh[0].id}` : "/fornecedor?aba=abertas#pedidos"} className="flex items-center gap-3 rounded-2xl bg-ink p-3.5 text-white">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/15"><Inbox className="size-5" aria-hidden /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">{t(`${fresh.length} ${fresh.length === 1 ? "pedido novo" : "pedidos novos"} de orçamento`, `${fresh.length} new quote ${fresh.length === 1 ? "request" : "requests"}`)}</span>
+                    <span className="block text-sm text-white/80">{t("Responder rápido melhora sua posição", "Replying fast improves your ranking")}</span>
+                  </span>
+                  <ChevronRight className="size-5 shrink-0" aria-hidden />
+                </Link>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
+      <div className="mb-5 grid grid-cols-3 gap-2 md:hidden">
+        <QuickAction href="/fornecedor/agenda" icon={CalendarDays} label={t("Agenda", "Calendar")} hint={t(`${agenda.available} livres`, `${agenda.available} open`)} />
+        <QuickAction href="/fornecedor/perfil" icon={PencilLine} label={t("Editar perfil", "Edit profile")} hint={t("e serviços", "and services")} />
+        <QuickAction href={`/fornecedores/${prov.slug}`} icon={Eye} label={t("Perfil público", "Public profile")} hint={t("como o cliente vê", "as customers see it")} />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
         {kpis.map((k) => (
-          <div key={k.label} className="rounded-2xl bg-surface p-4">
-            <p className="font-display text-3xl font-bold">{k.value}</p>
-            <p className="text-sm text-ink-soft">{k.label}</p>
+          <div key={k.label} className="rounded-2xl bg-surface p-3.5 md:p-4">
+            <p className="font-display text-3xl font-bold max-md:text-2xl">{k.value}</p>
+            <p className="text-sm text-ink-soft max-md:text-[0.8rem] max-md:leading-snug">{k.label}</p>
           </div>
         ))}
       </div>
@@ -101,7 +151,7 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
         <Badge tone={prov.verification === "VERIFIED" ? "green" : "neutral"}>{prov.verification === "VERIFIED" ? t("Verificado", "Verified") : t("Não verificado", "Not verified")}</Badge>
       </div>
 
-      <Link href="/fornecedor/agenda" className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-line p-4 hover:border-ink">
+      <Link href="/fornecedor/agenda" className="mt-6 hidden flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl border border-line p-4 hover:border-ink md:flex">
         <span className="flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-xl bg-pitanga-soft text-pitanga"><CalendarDays className="size-5" aria-hidden /></span>
           <span>
@@ -121,17 +171,19 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
         </span>
       </Link>
 
-      <nav className="mt-8 flex gap-1 border-b border-line" aria-label={t("Filtrar oportunidades", "Filter opportunities")}>
-        {TABS.map((x) => {
-          const n = all.filter((q) => x.statuses.includes(q.status)).length;
-          const active = x.key === tab.key;
-          return (
-            <Link key={x.key} href={`/fornecedor?aba=${x.key}`} aria-current={active ? "page" : undefined} className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold ${active ? "border-pitanga text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>
-              {t(x.pt, x.en)} <span className="text-ink-soft">({n})</span>
-            </Link>
-          );
-        })}
-      </nav>
+      <div id="pedidos" className="mt-6 scroll-mt-[calc(var(--header-h)+1rem)] md:mt-8">
+        <h2 className="mb-1 text-lg font-bold md:sr-only">{t("Pedidos de orçamento", "Quote requests")}</h2>
+        <ScrollTabs
+          label={t("Filtrar oportunidades", "Filter opportunities")}
+          items={TABS.map((x) => ({
+            href: `/fornecedor?aba=${x.key}`,
+            label: t(x.pt, x.en),
+            count: all.filter((q) => x.statuses.includes(q.status)).length,
+            alert: x.key === "abertas",
+            active: x.key === tab.key,
+          }))}
+        />
+      </div>
 
       {list.length === 0 ? (
         <div className="mt-6">
@@ -145,10 +197,10 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
           />
         </div>
       ) : (
-        <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
+        <ul className="mt-3 space-y-2 md:mt-4 md:space-y-0 md:divide-y md:divide-line md:rounded-2xl md:border md:border-line">
           {list.map((q) => (
-            <li key={q.id}>
-              <Link href={`/fornecedor/oportunidades/${q.id}`} className="flex flex-wrap items-center gap-3 p-4 hover:bg-surface">
+            <li key={q.id} className="rounded-2xl border border-line md:rounded-none md:border-0">
+              <Link href={`/fornecedor/oportunidades/${q.id}`} className="flex flex-col gap-2 p-4 hover:bg-surface md:flex-row md:flex-wrap md:items-center md:gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{eventTypeLabel(q.event.type, lang)} · {q.event.guests ?? "?"} {t("convidados", "guests")}</p>
                   <p className="text-sm text-ink-soft">
@@ -156,15 +208,17 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
                     {q.budget != null && ` · ${t("verba", "budget")} ${formatBRL(q.budget)}`}
                   </p>
                 </div>
-                {(() => {
-                  const b = q.proposals.find((p) => p.booking?.status === "PENDING_CONFIRMATION")?.booking;
-                  if (!b) return null;
-                  const dl = bookingDeadline(b);
-                  const late = dl.getTime() < Date.now();
-                  return <Badge tone={late ? "red" : "yellow"}>{late ? t("Prazo de confirmação vencido", "Confirmation overdue") : `${t("Confirmar até", "Confirm by")} ${formatDateTime(dl, lang)}`}</Badge>;
-                })()}
-                {q.viaAi && <Badge>{t("via IA", "via AI")}</Badge>}
-                <QuoteStatus status={q.status} />
+                <div className="flex flex-wrap items-center gap-1.5 md:contents">
+                  {(() => {
+                    const b = q.proposals.find((p) => p.booking?.status === "PENDING_CONFIRMATION")?.booking;
+                    if (!b) return null;
+                    const dl = bookingDeadline(b);
+                    const late = dl.getTime() < Date.now();
+                    return <Badge tone={late ? "red" : "yellow"}>{late ? t("Prazo de confirmação vencido", "Confirmation overdue") : `${t("Confirmar até", "Confirm by")} ${formatDateTime(dl, lang)}`}</Badge>;
+                  })()}
+                  {q.viaAi && <Badge>{t("via IA", "via AI")}</Badge>}
+                  <QuoteStatus status={q.status} />
+                </div>
               </Link>
             </li>
           ))}

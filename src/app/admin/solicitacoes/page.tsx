@@ -3,6 +3,7 @@ import Link from "next/link";
 import { count, desc, eq, type SQL } from "drizzle-orm";
 import { BookingStatus, QuoteStatus } from "@/components/status";
 import { Pager, pageParam } from "@/components/pager";
+import { ScrollTabs } from "@/components/mobile-ui";
 import { Button, EmptyState, PageTitle, Select } from "@/components/ui";
 import { bookingStatusLabel, eventDateLabel, formatBRL, formatDate, quoteStatusLabel } from "@/lib/format";
 import { db } from "@/server/db";
@@ -57,33 +58,33 @@ export default async function AdminQuotes({ searchParams }: { searchParams: Prom
     const counts = new Map(byStatus.map((r) => [r.s, r.n]));
     body = (
       <>
-        <form className="mt-4 flex flex-wrap items-end gap-2" role="search" aria-label={t("Filtrar solicitações", "Filter requests")}>
+        <form className="mt-4 flex items-end gap-2" role="search" aria-label={t("Filtrar solicitações", "Filter requests")}>
           <input type="hidden" name="aba" value="solicitacoes" />
-          <div>
+          <div className="min-w-0 flex-1 md:flex-none">
             <label htmlFor="st" className="text-xs font-semibold">{t("Status", "Status")}</label>
-            <Select id="st" name="status" defaultValue={status ?? ""} className="min-w-56">
+            <Select id="st" name="status" defaultValue={status ?? ""} className="md:min-w-56">
               <option value="">{t("Todos", "All")} ({[...counts.values()].reduce((a, b) => a + b, 0)})</option>
               {QUOTE_STATUSES.map((s) => <option key={s} value={s}>{quoteStatusLabel(s, lang)} ({counts.get(s) ?? 0})</option>)}
             </Select>
           </div>
-          <Button size="sm" variant="dark">{t("Filtrar", "Filter")}</Button>
+          <Button size="sm" variant="dark" className="max-md:h-12">{t("Filtrar", "Filter")}</Button>
         </form>
         {rows.length === 0 ? (
           <div className="mt-4"><EmptyState title={t("Nenhuma solicitação", "No requests")} body={t("Nada com esse filtro.", "Nothing matches this filter.")} /></div>
         ) : (
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
+            <table className="table-cards w-full min-w-[820px] text-sm">
               <thead><tr className="text-left text-ink-soft"><th className="py-2">{t("Pedido em", "Requested on")}</th><th>{t("Evento", "Event")}</th><th>{t("Cliente", "Customer")}</th><th>{t("Fornecedor", "Vendor")}</th><th>{t("Categoria", "Category")}</th><th>{t("Origem", "Source")}</th><th>{t("Status", "Status")}</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((q) => (
-                  <tr key={q.id}>
-                    <td className="py-2">{formatDate(q.createdAt, lang)}</td>
-                    <td>{q.event.title}<span className="block text-xs text-ink-soft">{eventDateLabel(q.event, lang)}</span></td>
-                    <td>{q.consumer.name}</td>
-                    <td>{q.provider.tradeName}</td>
-                    <td>{categoryName(q.category, lang)}</td>
-                    <td>{q.viaAi ? t("IA", "AI") : t("Catálogo", "Catalog")}</td>
-                    <td><QuoteStatus status={q.status} /></td>
+                  <tr key={q.id} className="tc-grid">
+                    <td className="py-2 max-md:col-span-2 max-md:text-xs max-md:text-ink-soft">{formatDate(q.createdAt, lang)}</td>
+                    <td className="max-md:col-span-2 max-md:font-semibold">{q.event.title}<span className="block text-xs font-normal text-ink-soft">{eventDateLabel(q.event, lang)}</span></td>
+                    <td data-label={t("Cliente", "Customer")}>{q.consumer.name}</td>
+                    <td data-label={t("Fornecedor", "Vendor")}>{q.provider.tradeName}</td>
+                    <td data-label={t("Categoria", "Category")}>{categoryName(q.category, lang)}</td>
+                    <td data-label={t("Origem", "Source")}>{q.viaAi ? t("IA", "AI") : t("Catálogo", "Catalog")}</td>
+                    <td className="max-md:col-span-2 max-md:!pt-2"><QuoteStatus status={q.status} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -110,32 +111,32 @@ export default async function AdminQuotes({ searchParams }: { searchParams: Prom
     const counts = new Map(byStatus.map((r) => [r.s, r.n]));
     body = (
       <>
-        <form className="mt-4 flex flex-wrap items-end gap-2" role="search" aria-label={t("Filtrar contratações", "Filter bookings")}>
+        <form className="mt-4 flex items-end gap-2" role="search" aria-label={t("Filtrar contratações", "Filter bookings")}>
           <input type="hidden" name="aba" value="contratacoes" />
-          <div>
+          <div className="min-w-0 flex-1 md:flex-none">
             <label htmlFor="st" className="text-xs font-semibold">{t("Status", "Status")}</label>
-            <Select id="st" name="status" defaultValue={status ?? ""} className="min-w-72">
+            <Select id="st" name="status" defaultValue={status ?? ""} className="md:min-w-72">
               <option value="">{t("Todos", "All")} ({[...counts.values()].reduce((a, b) => a + b, 0)})</option>
               {BOOKING_STATUSES.map((s) => <option key={s} value={s}>{bookingStatusLabel(s, lang)} ({counts.get(s) ?? 0})</option>)}
             </Select>
           </div>
-          <Button size="sm" variant="dark">{t("Filtrar", "Filter")}</Button>
+          <Button size="sm" variant="dark" className="max-md:h-12">{t("Filtrar", "Filter")}</Button>
         </form>
         {rows.length === 0 ? (
           <div className="mt-4"><EmptyState title={t("Nenhuma reserva ou contratação", "No reservations or bookings")} body={t("Nada com esse filtro.", "Nothing matches this filter.")} /></div>
         ) : (
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="table-cards w-full min-w-[720px] text-sm">
               <thead><tr className="text-left text-ink-soft"><th className="py-2">{t("Aceita em", "Accepted on")}</th><th>{t("Evento", "Event")}</th><th>{t("Cliente", "Customer")}</th><th>{t("Fornecedor", "Vendor")}</th><th>{t("Valor", "Amount")}</th><th>{t("Status", "Status")}</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map((b) => (
-                  <tr key={b.id}>
-                    <td className="py-2">{formatDate(b.createdAt, lang)}</td>
-                    <td>{b.event.title}<span className="block text-xs text-ink-soft">{eventDateLabel(b.event, lang)}</span></td>
-                    <td>{b.consumer.name}</td>
-                    <td>{b.provider.tradeName}</td>
-                    <td>{formatBRL(b.amount)}</td>
-                    <td><BookingStatus status={b.status} /></td>
+                  <tr key={b.id} className="tc-grid">
+                    <td className="py-2 max-md:col-span-2 max-md:text-xs max-md:text-ink-soft">{formatDate(b.createdAt, lang)}</td>
+                    <td className="max-md:col-span-2 max-md:font-semibold">{b.event.title}<span className="block text-xs font-normal text-ink-soft">{eventDateLabel(b.event, lang)}</span></td>
+                    <td data-label={t("Cliente", "Customer")}>{b.consumer.name}</td>
+                    <td data-label={t("Fornecedor", "Vendor")}>{b.provider.tradeName}</td>
+                    <td data-label={t("Valor", "Amount")} className="max-md:font-display max-md:text-lg max-md:font-bold">{formatBRL(b.amount)}</td>
+                    <td className="max-md:self-end max-md:!pb-1.5"><BookingStatus status={b.status} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -149,17 +150,13 @@ export default async function AdminQuotes({ searchParams }: { searchParams: Prom
 
   return (
     <>
+      <div className="max-md:[&_p]:text-sm">
       <PageTitle
         title={t("Solicitações e contratações", "Requests and bookings")}
         subtitle={t("Solicitação = pedido de orçamento. Reserva = proposta aceita pelo cliente, aguardando o fornecedor. Contratação confirmada = as duas partes confirmaram. Valores não são processados pela Planfest.", "Request = quote request. Reservation = proposal accepted by the customer, waiting for the vendor. Confirmed booking = both sides confirmed. Amounts are not processed by Planfest.")}
       />
-      <nav className="flex flex-wrap gap-1 border-b border-line" aria-label={t("Tipo de registro", "Record type")}>
-        {tabs.map((x) => (
-          <Link key={x.key} href={`/admin/solicitacoes?aba=${x.key}`} aria-current={x.key === tab ? "page" : undefined} className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold ${x.key === tab ? "border-pitanga text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>
-            {x.label}
-          </Link>
-        ))}
-      </nav>
+      </div>
+      <ScrollTabs label={t("Tipo de registro", "Record type")} items={tabs.map((x) => ({ href: `/admin/solicitacoes?aba=${x.key}`, label: x.label, active: x.key === tab }))} />
       {body}
     </>
   );

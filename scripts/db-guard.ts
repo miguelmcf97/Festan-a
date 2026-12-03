@@ -21,7 +21,7 @@ const isProductionBuild = context === "production" || (!context && process.env.A
 
 function host(url: string) {
   try {
-    return new URL(url).host.replace(/^[^.]+/, (h) => `${h.slice(0, 6)}…`);
+    return new URL(url).host.replace(/^[^.]+/, (h) => `${h.slice(0, 16)}…`);
   } catch {
     return "(endereço inválido)";
   }

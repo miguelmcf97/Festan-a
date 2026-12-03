@@ -52,8 +52,8 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
               {(c.status === "OPEN" || c.status === "IN_REVIEW") && (
                 <form action={complaintAction} className="mt-3 flex flex-wrap gap-2">
                   <input type="hidden" name="complaintId" value={c.id} />
-                  <Input name="resolution" placeholder={t("Resposta / resolução", "Reply / resolution")} className="max-w-md" />
-                  <select name="status" className="rounded-xl border border-line px-3"><option value="IN_REVIEW">{CSTATUS.IN_REVIEW}</option><option value="RESOLVED">{CSTATUS.RESOLVED}</option><option value="DISMISSED">{CSTATUS.DISMISSED}</option></select>
+                  <Input name="resolution" placeholder={t("Resposta / resolução", "Reply / resolution")} aria-label={t("Resposta / resolução", "Reply / resolution")} className="md:max-w-md" />
+                  <select name="status" aria-label={t("Status", "Status")} className="rounded-xl border border-line px-3 max-md:h-11 max-md:flex-1 max-md:bg-white max-md:text-[1rem]"><option value="IN_REVIEW">{CSTATUS.IN_REVIEW}</option><option value="RESOLVED">{CSTATUS.RESOLVED}</option><option value="DISMISSED">{CSTATUS.DISMISSED}</option></select>
                   <Button size="sm" variant="dark">{t("Atualizar", "Update")}</Button>
                 </form>
               )}
@@ -89,18 +89,18 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
       </form>
       {list.length === 0 && <p className="mt-4 text-sm text-ink-soft">{t("Nenhum usuário com esses filtros.", "No users match these filters.")}</p>}
       <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
+        <table className="table-cards w-full min-w-[640px] text-sm">
           <thead><tr className="text-left text-ink-soft"><th className="py-2">{t("Nome", "Name")}</th><th>{t("E-mail", "Email")}</th><th>{t("Tipo", "Type")}</th><th>{t("Desde", "Since")}</th><th>{t("Status", "Status")}</th><th /></tr></thead>
           <tbody className="divide-y divide-line">
             {list.map((u) => (
-              <tr key={u.id}>
-                <td className="py-2">{u.name}{u.isDemo && <span className="ml-1 text-xs text-ink-soft">(demo)</span>}</td>
-                <td>{u.email}{!u.emailVerifiedAt && u.status !== "ANONYMIZED" && <span className="ml-1 text-xs text-pitanga-dark">({t("não confirmado", "unconfirmed")})</span>}</td>
-                <td>{ROLE[u.role]}</td>
-                <td>{formatDate(u.createdAt, lang)}</td>
-                <td><Badge tone={u.status === "ACTIVE" ? "green" : "red"}>{u.status === "ACTIVE" ? t("Ativo", "Active") : u.status === "SUSPENDED" ? t("Suspenso", "Suspended") : t("Anonimizado", "Anonymized")}</Badge></td>
+              <tr key={u.id} className="max-md:relative">
+                <td className="py-2 max-md:pr-24 max-md:font-semibold">{u.name}{u.isDemo && <span className="ml-1 text-xs font-normal text-ink-soft">(demo)</span>}</td>
+                <td className="max-md:break-all max-md:text-ink-soft">{u.email}{!u.emailVerifiedAt && u.status !== "ANONYMIZED" && <span className="ml-1 text-xs text-pitanga-dark">({t("não confirmado", "unconfirmed")})</span>}</td>
+                <td className="max-md:inline-block max-md:pr-3 max-md:text-xs max-md:text-ink-soft">{ROLE[u.role]}</td>
+                <td className="max-md:inline-block max-md:text-xs max-md:text-ink-soft"><span className="md:hidden">{t("desde", "since")} </span>{formatDate(u.createdAt, lang)}</td>
+                <td className="max-md:absolute max-md:right-4 max-md:top-3.5"><Badge tone={u.status === "ACTIVE" ? "green" : "red"}>{u.status === "ACTIVE" ? t("Ativo", "Active") : u.status === "SUSPENDED" ? t("Suspenso", "Suspended") : t("Anonimizado", "Anonymized")}</Badge></td>
                 <td className="text-right">
-                  <div className="flex justify-end gap-1">
+                  <div className="flex flex-wrap justify-end gap-1 max-md:mt-1 max-md:justify-start">
                     {/* contas reais de cliente podem virar administradoras (ex.: a sua, antes de remover os dados demo) */}
                     {u.role === "CONSUMER" && u.status === "ACTIVE" && !u.isDemo && (
                       <form action={userRoleAction}>

@@ -10,6 +10,7 @@
 | Build de produção | `npm run build` | 26 rotas + proxy | ✅ |
 | Unitários (vitest) | `npm test` | Máquina de estados (contratação só a partir de proposta aceita; estados finais), CPF/CNPJ, conversão de valores, extração do pedido em linguagem natural, datas, resolução de bairro, distância | ✅ 17/17 |
 | E2E (Playwright) | `python3 tests/e2e.py` com o servidor em `localhost:3000` e seed demo | Jornada completa (abaixo) | ✅ sem erros de JavaScript |
+| E2E no celular (Playwright, 390×844, toque) | `python3 tests/e2e_mobile.py` com o servidor e seed demo | Navegação inferior por perfil, folha de orçamento (inclusive reaberta após login), envio de orçamento, menu "Mais" → sair, bloqueio de data na agenda, aprovação de fornecedor pelo admin | ✅ sem erros de JavaScript |
 | Saúde / cabeçalhos | `curl /api/health`, `curl -I /` | Banco acessível; CSP, HSTS, X-Frame-Options | ✅ |
 
 **Roteiro E2E automatizado:**

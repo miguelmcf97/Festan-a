@@ -197,9 +197,9 @@ export function PlannerChat({
 
   return (
     <div className="mx-auto grid max-w-6xl gap-6 px-4 pt-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <section className="flex min-h-[70dvh] flex-col" aria-label={t("Conversa com a assistente de planejamento", "Conversation with the planning assistant")}>
+      <section className="flex min-h-[calc(100dvh-var(--header-h)-var(--tabbar-h)-3rem)] flex-col md:min-h-[70dvh]" aria-label={t("Conversa com a assistente de planejamento", "Conversation with the planning assistant")}>
         <div className="mb-4">
-          <h1 className="text-3xl font-bold">{t("Planejar com IA", "Plan with AI")}</h1>
+          <h1 className="text-[1.75rem] font-bold sm:text-3xl">{t("Planejar com IA", "Plan with AI")}</h1>
           <p className="text-ink-soft">{t("Conte como você imagina a festa. Os valores são estimativas; preços reais vêm dos fornecedores.", "Tell us about the party you have in mind. Amounts are estimates; real prices come from the vendors.")}</p>
           {usage.limit !== null && (
             <p className="mt-2 text-sm text-ink-soft" aria-live="polite">
@@ -306,11 +306,11 @@ export function PlannerChat({
           <div ref={bottomRef} />
         </div>
 
-        <div className="sticky bottom-0 mt-6 bg-white pb-4 pt-2">
+        <div className="sticky bottom-[var(--tabbar-h)] z-20 -mx-4 mt-6 bg-white px-4 pb-3 pt-2 md:mx-0 md:px-0 md:pb-4">
           {selected.size > 0 && (
             <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-3 text-white">
               <span className="text-sm"><strong>{selected.size}</strong> {selected.size === 1 ? t("fornecedor selecionado", "vendor selected") : t("fornecedores selecionados", "vendors selected")}</span>
-              <Button size="sm" onClick={() => setDialog(true)}>{t("Pedir orçamentos", "Request quotes")}</Button>
+              <Button size="sm" className="shrink-0" onClick={() => setDialog(true)}>{t("Pedir orçamentos", "Request quotes")}</Button>
             </div>
           )}
           {limitReached ? (
@@ -344,7 +344,7 @@ export function PlannerChat({
                 }
               }}
               placeholder={messages.length ? t("Ex.: tire a fotografia, aumente o orçamento para R$ 10 mil…", "E.g. remove photography, raise the budget to R$ 10,000…") : t("Descreva sua festa…", "Describe your party…")}
-              className="max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2 py-2.5 focus:outline-none"
+              className="max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2 py-2.5 max-md:text-[1rem] focus:outline-none"
             />
             <Button type="submit" disabled={sending || !input.trim()} aria-label={t("Enviar mensagem", "Send message")} className="size-11 !px-0">
               <Send className="size-4" />
@@ -542,10 +542,10 @@ function QuoteDialog({
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-end bg-ink/40 sm:place-items-center" role="dialog" aria-modal="true" aria-labelledby="qd-title">
-      <div className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-6 sm:max-w-lg sm:rounded-3xl">
+      <div className="max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] animate-sheet-in sm:max-w-lg sm:rounded-3xl sm:p-6 sm:animate-none">
         <div className="flex items-start justify-between gap-3">
           <h2 id="qd-title" className="text-2xl font-bold">{t("Pedir orçamentos", "Request quotes")}</h2>
-          <button onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-surface" aria-label={t("Fechar", "Close")}><X className="size-5" /></button>
+          <button onClick={onClose} className="grid size-11 place-items-center rounded-full bg-surface sm:size-9 sm:bg-transparent sm:hover:bg-surface" aria-label={t("Fechar", "Close")}><X className="size-5" /></button>
         </div>
         {!loggedIn ? (
           <div className="mt-4 space-y-4">

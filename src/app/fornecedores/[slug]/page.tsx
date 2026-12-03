@@ -3,7 +3,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { Clock, MapPin, MessageCircle, Users } from "lucide-react";
 import { DemoBadge, LinkButton, Panel, ProviderCover, Stars, VerifiedBadge } from "@/components/ui";
-import { formatDate, formatRange, locationLabel } from "@/lib/format";
+import { formatBRL, formatDate, formatRange, locationLabel } from "@/lib/format";
 import { categoryName } from "@/lib/i18n";
 import { getT } from "@/server/i18n";
 import { getCurrentUser } from "@/server/auth";
@@ -12,6 +12,8 @@ import { events, providers, reviews } from "@/server/db/schema";
 import { listLocations } from "@/server/services/search";
 import { publicProviderWhere } from "@/server/services/providers";
 import { QuoteForm } from "./quote-form";
+import { ResponsiveSheet, SheetTrigger } from "@/components/mobile-sheet";
+import { MobileActionBar } from "@/components/mobile-ui";
 
 export const dynamic = "force-dynamic";
 
@@ -51,9 +53,9 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
   const icon = p.categories[0]?.category.icon ?? "sparkles";
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-6">
+    <div className="mx-auto max-w-6xl px-4 pt-0 md:pt-6">
       {p.media.length > 0 ? (
-        <div className={`grid gap-2 overflow-hidden rounded-3xl ${p.media.length > 1 ? "sm:grid-cols-[2fr_1fr]" : ""}`}>
+        <div className={`hidden gap-2 overflow-hidden rounded-3xl md:grid ${p.media.length > 1 ? "sm:grid-cols-[2fr_1fr]" : ""}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={`/api/midia/${p.media[0].id}`} alt={p.media[0].caption ?? t(`Foto de ${p.tradeName}`, `Photo of ${p.tradeName}`)} className="h-56 w-full object-cover sm:h-72" />
           {p.media.length > 1 && (
@@ -66,15 +68,29 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
           )}
         </div>
       ) : (
-        <ProviderCover tone={p.coverTone} icon={icon} className="h-44 rounded-3xl sm:h-56" label={t(`Capa ilustrativa de ${p.tradeName}`, `Illustrative cover for ${p.tradeName}`)} />
+        <ProviderCover tone={p.coverTone} icon={icon} className="-mx-4 h-40 sm:h-56 md:mx-0 md:rounded-3xl" label={t(`Capa ilustrativa de ${p.tradeName}`, `Illustrative cover for ${p.tradeName}`)} />
       )}
-      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+      {p.media.length > 0 && (
+        // Celular: fotos de ponta a ponta, deslizando para o lado
+        <div className="relative -mx-4 md:hidden">
+          <ul className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto" aria-label={t("Fotos", "Photos")}>
+            {p.media.map((m, i) => (
+              <li key={m.id} className="relative w-full shrink-0 snap-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/api/midia/${m.id}`} alt={m.caption ?? t(`Foto ${i + 1} de ${p.tradeName}`, `Photo ${i + 1} of ${p.tradeName}`)} loading={i === 0 ? "eager" : "lazy"} className="h-64 w-full object-cover" />
+                {p.media.length > 1 && <span className="absolute bottom-3 right-3 rounded-full bg-ink/70 px-2.5 py-1 text-xs font-semibold text-white" aria-hidden>{i + 1}/{p.media.length}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="mt-4 grid gap-8 md:mt-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <VerifiedBadge verified={p.verification === "VERIFIED"} />
             {p.isDemo && <DemoBadge />}
           </div>
-          <h1 className="mt-2 text-4xl font-bold">{p.tradeName}</h1>
+          <h1 className="mt-2 text-[1.85rem] font-bold sm:text-4xl">{p.tradeName}</h1>
           {p.shortPitch && <p className="mt-1 text-lg text-ink-soft">{p.shortPitch}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-soft">
             <Stars value={p.avgRating} count={p.reviewCount} />
@@ -90,7 +106,7 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
           {p.serviceAreas.length > 0 && <p className="mt-1 text-sm text-ink-soft">{t("Também atende", "Also serves")}: {p.serviceAreas.map((a) => a.location.name).join(", ")}</p>}
 
           {p.media.length > 1 && (
-            <>
+            <div className="hidden md:block">
               <h2 className="mt-8 text-2xl font-bold">{t("Galeria", "Gallery")}</h2>
               <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {p.media.map((m, i) => (
@@ -102,7 +118,7 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
                   </li>
                 ))}
               </ul>
-            </>
+            </div>
           )}
 
           <h2 className="mt-8 text-2xl font-bold">{t("Serviços e preços", "Services and prices")}</h2>
@@ -140,10 +156,13 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
           )}
         </div>
 
-        <aside id="orcamento" className="lg:sticky lg:top-20 lg:self-start">
-          <Panel>
-            <h2 className="text-2xl font-bold">{t("Solicitar orçamento", "Request a quote")}</h2>
-            <div className="mt-4">
+        {/* Desktop: coluna lateral. Celular: folha que abre pela barra fixa "Solicitar orçamento". */}
+        <ResponsiveSheet id="orcamento" title={t("Solicitar orçamento", "Request a quote")} className="lg:sticky lg:top-20 lg:self-start">
+        <aside>
+          <Panel className="max-md:border-0 max-md:p-0">
+            <h2 className="text-2xl font-bold max-md:hidden">{t("Solicitar orçamento", "Request a quote")}</h2>
+            <p className="mb-4 text-sm text-ink-soft md:hidden">{t(`Para ${p.tradeName}. Sem compromisso.`, `To ${p.tradeName}. No commitment.`)}</p>
+            <div className="md:mt-4">
               {!user ? (
                 <div className="space-y-3">
                   <p className="text-ink-soft">{t(`Entre ou crie sua conta para enviar uma solicitação a ${p.tradeName}.`, `Sign in or create an account to send a request to ${p.tradeName}.`)}</p>
@@ -163,7 +182,18 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
             </div>
           </Panel>
         </aside>
+        </ResponsiveSheet>
       </div>
+
+      <MobileActionBar>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs text-ink-soft">{p.priceMin != null ? t("A partir de", "From") : p.tradeName}</p>
+          <p className="truncate font-display text-lg font-bold leading-tight">{p.priceMin != null ? formatBRL(p.priceMin) : t("Preço sob consulta", "Price on request")}</p>
+        </div>
+        <SheetTrigger target="orcamento" className="inline-flex h-12 shrink-0 items-center justify-center rounded-full bg-pitanga px-5 font-semibold text-white active:bg-pitanga-dark">
+          {t("Solicitar orçamento", "Request a quote")}
+        </SheetTrigger>
+      </MobileActionBar>
     </div>
   );
 }
