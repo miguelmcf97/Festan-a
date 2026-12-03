@@ -218,3 +218,14 @@ export function passwordChangedMail(to: string, name: string, lang: Lang): Mail 
     html: layout(pt ? "Senha alterada" : "Password changed", `<p>${msg}</p>`, pt ? "Mensagem automática do Planfest." : "Automatic message from Planfest."),
   };
 }
+
+/** Traduz os erros mais comuns do provedor em instruções (tela de Lançamento). */
+export function explainMailError(error: string): string {
+  if (/535|BadCredentials|Username and Password not accepted/i.test(error))
+    return "O Gmail recusou o usuário ou a senha. Em SMTP_PASS use uma SENHA DE APP de 16 letras criada na própria conta de SMTP_USER (Conta Google → Segurança → Verificação em duas etapas ativada → Senhas de app), não a senha normal. Depois de trocar, faça um novo deploy.";
+  if (/ETIMEDOUT|ECONNREFUSED|ENOTFOUND|timeout/i.test(error))
+    return "Não foi possível conectar ao servidor de e-mail. Confira SMTP_HOST e SMTP_PORT (Gmail: smtp.gmail.com e 465).";
+  if (/domain.*not verified|verify a domain/i.test(error))
+    return "O domínio do remetente não está verificado no provedor. Verifique o domínio ou ajuste MAIL_FROM.";
+  return error;
+}
