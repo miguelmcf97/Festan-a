@@ -1,5 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { anthropicBaseUrl } from "./key-source";
 import { executeTool, TOOL_DEFS, type ToolContext, type UiPayload } from "./tools";
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
@@ -65,8 +66,8 @@ const MAX_TOKENS_RETRY = 4096;
 export class AnthropicEngine implements PlannerEngine {
   id = "anthropic";
   private client: Anthropic;
-  constructor(public model: string, apiKey: string) {
-    this.client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 2 });
+  constructor(public model: string, apiKey: string, baseURL?: string) {
+    this.client = new Anthropic({ apiKey, baseURL, timeout: 60_000, maxRetries: 2 });
   }
 
   async run({ system, history, userMessage, ctx, ui, events }: EngineRun): Promise<EngineResult> {
@@ -158,7 +159,7 @@ export class AnthropicEngine implements PlannerEngine {
 export async function getEngine(): Promise<PlannerEngine> {
   const provider = process.env.AI_PROVIDER ?? (process.env.ANTHROPIC_API_KEY ? "anthropic" : "demo-rules");
   if (provider === "anthropic" && process.env.ANTHROPIC_API_KEY) {
-    return new AnthropicEngine(process.env.AI_MODEL || DEFAULT_MODEL, process.env.ANTHROPIC_API_KEY);
+    return new AnthropicEngine(process.env.AI_MODEL || DEFAULT_MODEL, process.env.ANTHROPIC_API_KEY, anthropicBaseUrl(process.env.ANTHROPIC_API_KEY));
   }
   const { RulesEngine } = await import("./rules-engine");
   return new RulesEngine();
