@@ -12,7 +12,7 @@ import { getT } from "@/server/i18n";
 import { invalidateCatalogCache } from "@/server/services/catalog-cache";
 import { notify, refreshProviderMetrics } from "@/server/services/quotes";
 import { purgeDemoData } from "@/server/services/demo-data";
-import { sendMailDetailed, testMail } from "@/server/email";
+import { explainMailError, sendMailDetailed, testMail } from "@/server/email";
 import { rateLimit } from "@/server/security/rate-limit";
 
 const s = z.string().min(1);
@@ -201,6 +201,6 @@ export async function sendTestEmailAction() {
   if (!rl.ok) fail("/admin/lancamento", "Muitos testes seguidos. Aguarde alguns minutos.");
   const r = await sendMailDetailed(testMail(admin.email));
   await audit(admin.id, "email.test", "platform", "email", { ok: r.ok });
-  if (!r.ok) fail("/admin/lancamento", `O envio falhou: ${r.error}`);
+  if (!r.ok) fail("/admin/lancamento", `O envio falhou. ${explainMailError(r.error)} (Detalhe: ${r.error.slice(0, 120)})`);
   done("/admin/lancamento", `E-mail de teste enviado para ${admin.email}. Confira a caixa de entrada e o spam.`);
 }
