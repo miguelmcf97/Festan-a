@@ -221,6 +221,8 @@ export function passwordChangedMail(to: string, name: string, lang: Lang): Mail 
 
 /** Traduz os erros mais comuns do provedor em instruções (tela de Lançamento). */
 export function explainMailError(error: string): string {
+  if (/534|Application-specific password required|InvalidSecondFactor/i.test(error))
+    return "O Gmail recebeu a senha NORMAL da conta. Em SMTP_PASS cole a SENHA DE APP de 16 letras (Conta Google de SMTP_USER → Segurança → Senhas de app) com o mesmo valor em todos os contextos (Production e Deploy Previews). Depois de trocar, faça um novo deploy.";
   if (/535|BadCredentials|Username and Password not accepted/i.test(error))
     return "O Gmail recusou o usuário ou a senha. Em SMTP_PASS use uma SENHA DE APP de 16 letras criada na própria conta de SMTP_USER (Conta Google → Segurança → Verificação em duas etapas ativada → Senhas de app), não a senha normal. Depois de trocar, faça um novo deploy.";
   if (/ETIMEDOUT|ECONNREFUSED|ENOTFOUND|timeout/i.test(error))

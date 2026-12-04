@@ -54,4 +54,8 @@ describe("e-mails transacionais", async () => {
   it("explica o erro 535 do Gmail em português", () => {
     expect(mail.explainMailError("Invalid login: 535-5.7.8 Username and Password not accepted")).toMatch(/SENHA DE APP/);
   });
+
+  it("explica o erro 534 (senha normal no lugar da senha de app)", () => {
+    expect(mail.explainMailError("Invalid login: 534-5.7.9 Application-specific password required")).toMatch(/senha NORMAL/);
+  });
 });
