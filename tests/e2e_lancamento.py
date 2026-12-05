@@ -2,6 +2,8 @@
 # Requer: servidor em http://localhost:3000 com seed recém-rodado (APP_ENV diferente de production).
 import os, re, subprocess
 from playwright.sync_api import sync_playwright, expect
+import urllib.parse
+from e2e_helpers import planejar
 
 B = "http://localhost:3000"
 S = "/home/claude/shots"
@@ -27,7 +29,10 @@ with sync_playwright() as p:
     for name, email in [("Miguel Fundador", "miguel@exemplo.com.br"), ("Cliente Real", "real@exemplo.com.br")]:
         c, pg = fresh(); pg.goto(f"{B}/cadastrar")
         pg.fill("input[name=name]", name); pg.fill("input[name=email]", email); pg.fill("input[name=password]", "Senha-forte-2026")
-        pg.locator("input[name=consent]").check(); pg.locator("button[type=submit]").click(); pg.wait_for_url(f"{B}/painel"); c.close()
+        pg.locator("input[name=consent]").check(); pg.locator("button[type=submit]").click()
+        pg.wait_for_url(re.compile(r"/(painel|confirmar-email)")); c.close()
+    # com envio de e-mail configurado as contas ficam pendentes de confirmação; aqui o teste as confirma direto
+    sql("update users set email_verified_at = now() where email in ('miguel@exemplo.com.br', 'real@exemplo.com.br')")
     real_id = sql("select id from users where email='real@exemplo.com.br'")
     loc = sql("select id from locations where curated limit 1")
     ev = sql(f"insert into events (id, owner_id, title, type, guests, location_id) values (gen_random_uuid()::text, '{real_id}', 'Festa real', 'ANIVERSARIO', 50, '{loc}') returning id").splitlines()[0]
@@ -66,7 +71,9 @@ with sync_playwright() as p:
     assert page.get_by_text("Ambiente de demonstração").count() == 0; ok("faixa de demonstração sumiu")
     page.goto(f"{B}/fornecedores"); assert page.get_by_text("Demonstração").count() == 0; ok("catálogo sem fornecedores demo")
     login(page, "admin@planfest.demo"); expect(page.get_by_text("E-mail ou senha incorretos")).to_be_visible(); ok("login admin@planfest.demo não funciona mais")
-    page.goto(f"{B}/planejar?q=" + "Aniversário para 40 pessoas na Tijuca com R$ 5 mil")
+    # a IA exige conta: a cliente real (não demo) conversa depois da limpeza
+    page.goto(f"{B}/entrar?next=" + urllib.parse.quote(planejar("Aniversário para 40 pessoas na Tijuca com R$ 5 mil"), safe=""))
+    page.fill("#email", "real@exemplo.com.br"); page.fill("#password", "Senha-forte-2026"); page.click("button[type=submit]")
     page.wait_for_selector("text=Montei um planejamento", timeout=30000); ok("IA continua funcionando sem fornecedores demo")
     ctx.close()
     print("JS errors:", errors or "nenhum"); br.close()

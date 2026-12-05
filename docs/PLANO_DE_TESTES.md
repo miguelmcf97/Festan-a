@@ -142,3 +142,5 @@ As suítes anteriores (`e2e.py`, `e2e_qa_2026_11_28.py`, `e2e_cadastro_2026_11_3
 ## Avaliação das respostas da IA — 02/12/2026
 
 `python3 tests/e2e_ia_avaliacao_2026_12_02.py` (servidor com `APP_ENV=staging AI_PROVIDER=demo-rules`, seed recém-rodado): botão "Esta resposta ajudou?", comentário gravado com a versão do prompt, avaliação mantida ao reabrir, outra pessoa e outra origem recusadas (404/403) e a tela Administração → Assistente de IA.
+
+`python3 tests/e2e_ia_login_2026_12_04.py` (servidor com `MAIL_OUTBOX_DIR=/tmp/planfest-outbox`, seed recém-rodado): a assistente exige conta — API recusa visitante (401 `AI_LOGIN`) e e-mail não confirmado (403 `AI_VERIFY`); home avisa; `/planejar` mostra o convite com o texto digitado; após cadastro + código o texto é enviado (saldo 2 de 3); fornecedor logado também usa. Os E2E antigos que conversavam como visitante usam `tests/e2e_helpers.py` (`new_account`, `login_to`).

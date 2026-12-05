@@ -2,6 +2,7 @@
 # Requer: servidor em http://localhost:3000 com seed recém-rodado (npm run db:seed) e IA em modo demonstração.
 import io, re, struct, zlib, datetime as dt
 from playwright.sync_api import sync_playwright, expect
+from e2e_helpers import new_account, login_to, planejar
 
 B = "http://localhost:3000"
 S = "/home/claude/shots"
@@ -30,6 +31,7 @@ with sync_playwright() as p:
 
     # ── Item 1 e 3: 1ª mensagem preenche tudo; saldo visível; última mensagem sem oferta; home bloqueada ──
     ctx, page = fresh()
+    login_to(page, new_account(), "/")  # a assistente exige conta desde 04/12/2026
     page.goto(B)
     expect(page.get_by_text("Você tem 3 de 3 mensagens com a assistente")).to_be_visible(); ok("item 3: saldo visível na home antes do envio")
     page.fill("#hero-q", QA_MSG); page.keyboard.press("Enter")
@@ -54,14 +56,14 @@ with sync_playwright() as p:
     page.goto(B)
     expect(page.get_by_text("Suas mensagens com a assistente acabaram")).to_be_visible()
     assert page.locator("#hero-q").count() == 0; ok("item 3: caixa da home bloqueada com aviso quando o limite acaba")
-    page.goto(f"{B}/planejar?q=" + "Festa de 15 anos para 100 pessoas")
+    page.goto(f"{B}{planejar('Festa de 15 anos para 100 pessoas')}")
     expect(page.get_by_text("Sua mensagem não foi enviada")).to_be_visible(); expect(page.get_by_text("Festa de 15 anos para 100 pessoas")).to_be_visible()
     ok("item 3: texto que chega sem saldo não é descartado em silêncio")
     ctx.close()
 
     # ── Item 4: plano aparece sem orçamento ──
     ctx, page = fresh()
-    page.goto(f"{B}/planejar?q=" + "Casamento para 120 convidados no Centro de Niterói")
+    login_to(page, new_account(), planejar("Casamento para 120 convidados no Centro de Niterói"))
     page.wait_for_selector("text=Montei um planejamento", timeout=30000)
     expect(page.locator("aside").get_by_text("Planejamento", exact=True)).to_be_visible()
     expect(page.locator("aside").get_by_text("Centro, Niterói")).to_be_visible()

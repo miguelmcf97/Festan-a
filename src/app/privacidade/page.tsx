@@ -52,7 +52,7 @@ function Portugues({ l }: { l: LegalInfo }) {
       body: (
         <ul>
           <li><strong>Conta:</strong> nome, e-mail, celular (opcional), senha (guardada só como hash, nunca em texto), data de aceite dos termos, data de confirmação do e-mail e sua escolha sobre receber novidades.</li>
-          <li><strong>Planejamento:</strong> o que você informa sobre a festa (tipo, data, bairro, número de convidados, orçamento, preferências) e as mensagens trocadas com a assistente de IA. Sem conta, guardamos um identificador aleatório num cookie para manter seu planejamento.</li>
+          <li><strong>Planejamento:</strong> o que você informa sobre a festa (tipo, data, bairro, número de convidados, orçamento, preferências) e as mensagens trocadas com a assistente de IA. Conversar com a assistente exige uma conta; planejamentos de visitante feitos antes de 04/12/2026 ficam ligados a um identificador aleatório num cookie até serem levados para uma conta ou apagados no prazo abaixo.</li>
           <li><strong>Negociação:</strong> solicitações de orçamento, mensagens com fornecedores, propostas, reservas, contratações, avaliações e reclamações.</li>
           <li><strong>Fornecedores:</strong> nome fantasia, razão social, CPF ou CNPJ (nunca exibido publicamente), nome do responsável, e-mail e telefone comerciais, bairro e município, raio de atendimento, descrição, faixa de preços, categorias, agenda, fotos e o documento enviado para verificação (visível só ao próprio fornecedor e à administração).</li>
           <li><strong>Uso e segurança:</strong> endereço IP, navegador, data e hora de acesso, ações relevantes na conta (registros de acesso e de auditoria) e contadores de tentativas para bloquear abusos.</li>
@@ -148,7 +148,7 @@ function Portugues({ l }: { l: LegalInfo }) {
           <p>Usamos só o necessário para o site funcionar. Não usamos cookies de publicidade nem de análise de terceiros.</p>
           <ul>
             <li><code>pf_session</code> — mantém você conectado (até 30 dias; inacessível a scripts).</li>
-            <li><code>pf_anon</code> — guarda o planejamento de quem ainda não criou conta (30 dias).</li>
+            <li><code>pf_anon</code> — liga a uma conta o planejamento feito como visitante antes de 04/12/2026 (30 dias).</li>
             <li><code>pf_lang</code> — idioma escolhido.</li>
             <li>Armazenamento local do navegador — lembra os fornecedores que você marcou no planejamento, só no seu aparelho.</li>
           </ul>
@@ -206,7 +206,7 @@ function English({ l }: { l: LegalInfo }) {
       body: (
         <ul>
           <li><strong>Account:</strong> name, email, mobile (optional), password (stored only as a hash), date you accepted the terms, email confirmation date and your choice about receiving news.</li>
-          <li><strong>Planning:</strong> what you tell us about the party (type, date, neighborhood, guests, budget, preferences) and your messages with the AI assistant. Without an account, a random identifier in a cookie keeps your plan.</li>
+          <li><strong>Planning:</strong> what you tell us about the party (type, date, neighborhood, guests, budget, preferences) and your messages with the AI assistant. Chatting with the assistant requires an account; visitor plans made before Dec 4, 2026 are linked to a random identifier in a cookie until moved to an account or deleted within the period below.</li>
           <li><strong>Negotiation:</strong> quote requests, messages with vendors, proposals, reservations, bookings, reviews and complaints.</li>
           <li><strong>Vendors:</strong> trade and legal name, CPF or CNPJ (never public), responsible person, business email and phone, neighborhood and municipality, service radius, description, prices, categories, calendar, photos and the ID document uploaded for verification (visible only to the vendor and administrators).</li>
           <li><strong>Usage and security:</strong> IP address, browser, access date and time, relevant account actions (access and audit logs) and attempt counters to block abuse.</li>
@@ -292,7 +292,7 @@ function English({ l }: { l: LegalInfo }) {
       body: (
         <ul>
           <li><code>pf_session</code> — keeps you signed in (up to 30 days; not accessible to scripts).</li>
-          <li><code>pf_anon</code> — keeps the plan of someone without an account (30 days).</li>
+          <li><code>pf_anon</code> — links a plan made as a visitor before Dec 4, 2026 to an account (30 days).</li>
           <li><code>pf_lang</code> — chosen language.</li>
           <li>Local browser storage — remembers the vendors you selected while planning, only on your device.</li>
           <li>No third-party advertising or analytics cookies.</li>

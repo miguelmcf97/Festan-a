@@ -65,7 +65,10 @@ with sync_playwright() as p:
     ok("sugestão de município do RJ enquanto digita ('niter' → Niterói)")
     city.fill("Niterói"); page.get_by_label("Bairro", exact=True).fill("icaraí")
     page.get_by_role("button", name="Enviar cadastro para análise").click()
-    page.wait_for_url(f"{B}/fornecedor", timeout=30000)
+    page.wait_for_url(re.compile(r"/(fornecedor|confirmar-email)"), timeout=30000)
+    if "/confirmar-email" in page.url:  # com envio de e-mail configurado, confirma direto no banco
+        from e2e_helpers import sql
+        sql("update users set email_verified_at = now() where email_verified_at is null and role = 'PROVIDER'")
     page.goto(f"{B}/fornecedor/perfil")
     assert page.get_by_label("Município (RJ)", exact=True).input_value() == "Niterói" and page.get_by_label("Bairro", exact=True).input_value() == "Icaraí"
     assert page.locator("img[src^='/api/midia/']").count() == 2 and page.get_by_text("cartao-cnpj.pdf").count() == 1

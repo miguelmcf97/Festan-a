@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Sparkles } from "lucide-react";
 import { loadConversation } from "@/server/ai/agent";
-import { getAnonKey, getCurrentUser } from "@/server/auth";
+import { getCurrentUser, requireUser } from "@/server/auth";
 import { getT } from "@/server/i18n";
-import { getAiUsage } from "@/server/services/ai-usage";
+import { getAiMessageLimit, getAiUsage } from "@/server/services/ai-usage";
+import { LinkButton } from "@/components/ui";
 import { PlannerChat } from "./planner-chat";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -14,11 +17,17 @@ export default async function PlanejarPage({ searchParams }: { searchParams: Pro
   const { q, c } = await searchParams;
   const user = await getCurrentUser();
   const { t } = await getT();
-  const anon = user ? null : await getAnonKey(false);
+  // volta para cá depois do login/cadastro, com a conversa ou o texto que a pessoa já tinha digitado
+  const back = `/planejar${c ? `?c=${encodeURIComponent(c)}` : q ? `?q=${encodeURIComponent(q.slice(0, 2000))}` : ""}`;
+
+  // A assistente é exclusiva de quem tem conta (custo da IA, 04/12/2026).
+  if (!user) return <LoginGate back={back} query={c ? null : (q ?? null)} limit={await getAiMessageLimit()} />;
+  await requireUser(undefined, back); // e-mail ainda não confirmado → tela do código, depois volta para cá
+
   const [existing, usage] = await Promise.all([
-    c ? loadConversation(c, user?.id ?? null, anon) : Promise.resolve(null),
-    // saldo da conversa aberta: uma conversa iniciada como visitante mantém o saldo de visitante após o login
-    getAiUsage({ userId: user?.id ?? null, anonKey: anon, role: user?.role, conversationId: c ?? null }),
+    c ? loadConversation(c, user.id, null) : Promise.resolve(null),
+    // saldo da conversa aberta: uma conversa iniciada como visitante (antes de 04/12/2026) mantém o saldo de visitante
+    getAiUsage({ userId: user.id, anonKey: null, role: user.role, conversationId: c ?? null }),
   ]);
   const engineLabel =
     process.env.ANTHROPIC_API_KEY && process.env.AI_PROVIDER !== "demo-rules"
@@ -31,9 +40,42 @@ export default async function PlanejarPage({ searchParams }: { searchParams: Pro
       initialQuery={existing || limitReached ? null : (q ?? null)}
       unsentQuery={!existing && limitReached && q ? q.slice(0, 2000) : null}
       initial={existing}
-      user={user ? { name: user.name, role: user.role } : null}
+      user={{ name: user.name, role: user.role }}
       engineNotice={engineLabel}
       initialUsage={usage}
     />
+  );
+}
+
+async function LoginGate({ back, query, limit }: { back: string; query: string | null; limit: number }) {
+  const { t } = await getT();
+  const next = encodeURIComponent(back);
+  return (
+    <div className="mx-auto max-w-xl px-4 py-10 sm:py-16">
+      <div className="rounded-3xl border border-line bg-white p-6 sm:p-8">
+        <span className="grid size-12 place-items-center rounded-2xl bg-maracuja-soft text-ink" aria-hidden><Sparkles className="size-6" /></span>
+        <h1 className="mt-4 text-2xl font-bold sm:text-3xl">{t("Crie sua conta para usar a assistente", "Create an account to use the assistant")}</h1>
+        <p className="mt-2 text-ink-soft">
+          {t(
+            `A assistente de IA é exclusiva para quem tem cadastro. É grátis, leva 1 minuto e cada conta tem ${limit} ${limit === 1 ? "mensagem" : "mensagens"} para montar o planejamento.`,
+            `The AI assistant is for registered users. It's free, takes a minute, and each account gets ${limit} ${limit === 1 ? "message" : "messages"} to build the plan.`,
+          )}
+        </p>
+        {query && (
+          <figure className="mt-5 rounded-2xl bg-surface p-4">
+            <figcaption className="text-xs font-semibold text-ink-soft">{t("Seu pedido fica guardado e é enviado depois do login:", "Your request is kept and sent after you sign in:")}</figcaption>
+            <blockquote className="mt-1 line-clamp-4 text-ink">“{query.slice(0, 2000)}”</blockquote>
+          </figure>
+        )}
+        <div className="mt-6 grid gap-2 sm:grid-cols-2">
+          <LinkButton href={`/cadastrar?next=${next}`}>{t("Criar conta grátis", "Create free account")}</LinkButton>
+          <LinkButton href={`/entrar?next=${next}`} variant="outline">{t("Já tenho conta", "I have an account")}</LinkButton>
+        </div>
+        <p className="mt-5 text-center text-sm text-ink-soft">
+          {t("Prefere procurar sozinho?", "Prefer to browse on your own?")}{" "}
+          <Link href="/fornecedores" className="font-semibold text-ink underline underline-offset-4">{t("Ver fornecedores sem cadastro", "Browse vendors without an account")}</Link>
+        </p>
+      </div>
+    </div>
   );
 }

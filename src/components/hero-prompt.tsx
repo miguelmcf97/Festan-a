@@ -19,11 +19,11 @@ const EXAMPLES = {
   ],
 };
 
-export function HeroPrompt({ usage }: { usage: AiUsage }) {
+export function HeroPrompt({ usage, loggedIn }: { usage: AiUsage; loggedIn: boolean }) {
   const router = useRouter();
   const { lang, t } = useLang();
   const [text, setText] = useState("");
-  const limitReached = usage.remaining !== null && usage.remaining <= 0;
+  const limitReached = loggedIn && usage.remaining !== null && usage.remaining <= 0;
   const go = (q: string) => {
     if (limitReached) return; // nunca descarta o texto: com o limite esgotado a caixa fica bloqueada
     router.push(`/planejar?q=${encodeURIComponent(q.trim())}`);
@@ -71,12 +71,14 @@ export function HeroPrompt({ usage }: { usage: AiUsage }) {
         />
         <div className="flex flex-col-reverse gap-2 px-1 pb-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-2">
           <p className="px-2 text-center text-xs text-ink-soft sm:px-0 sm:text-left" aria-live="polite">
-            {usage.remaining !== null
+            {!loggedIn
+              ? t("A assistente é para quem tem conta: é grátis e seu texto fica guardado enquanto você se cadastra.", "The assistant is for account holders: it's free, and your text is kept while you sign up.")
+              : usage.remaining !== null
               ? t(
                   `Você tem ${usage.remaining} de ${usage.limit} ${usage.limit === 1 ? "mensagem" : "mensagens"} com a assistente. Conte tudo numa mensagem só.`,
                   `You have ${usage.remaining} of ${usage.limit} ${usage.limit === 1 ? "message" : "messages"} with the assistant. Say it all in one message.`,
                 )
-              : t("Sem cadastro para começar. Você só cria conta ao pedir orçamentos.", "No sign-up to start. You only create an account to request quotes.")}
+              : t("Conte tudo numa mensagem só: tipo de festa, convidados, bairro, data e orçamento.", "Say it all in one message: party type, guests, neighborhood, date and budget.")}
           </p>
           <button className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-ink px-6 font-semibold text-white hover:bg-ink-soft disabled:opacity-60 sm:ml-auto sm:w-auto" disabled={!text.trim()}>
             {t("Planejar minha festa", "Plan my party")} <Send className="size-4" aria-hidden />
