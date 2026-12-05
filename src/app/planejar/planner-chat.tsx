@@ -119,6 +119,11 @@ export function PlannerChat({
           setUsage(data.usage);
           usageFromServer = true;
         }
+        if (data.code === "AI_LOGIN" || data.code === "AI_VERIFY") {
+          // sessão expirou (ou e-mail sem confirmar): leva ao login e volta com a conversa ou o texto
+          const back = conversationId ? `/planejar?c=${conversationId}` : `/planejar?q=${encodeURIComponent(msg)}`;
+          window.location.assign(`${data.code === "AI_LOGIN" ? "/entrar" : "/confirmar-email"}?next=${encodeURIComponent(back)}`);
+        }
         if (data.code === "AI_LIMIT") {
           setMessages((m) => m.slice(0, -1));
           throw new Error(`${data.error} ${t("Mensagem não enviada:", "Message not sent:")} “${msg}”`);

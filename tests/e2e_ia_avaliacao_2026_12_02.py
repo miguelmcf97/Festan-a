@@ -2,6 +2,7 @@
 # Requer: servidor em http://localhost:3000 com seed recém-rodado, APP_ENV=staging, AI_PROVIDER=demo-rules.
 import os, re, subprocess
 from playwright.sync_api import sync_playwright, expect
+from e2e_helpers import new_account, login_to
 
 B = "http://localhost:3000"
 DB = os.environ.get("DATABASE_URL", "postgresql://planfest:planfest@localhost:5432/planfest")
@@ -12,8 +13,8 @@ errors = []
 with sync_playwright() as p:
     br = p.chromium.launch()
     ctx = br.new_context(viewport={"width": 1280, "height": 900}); page = ctx.new_page(); page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto(f"{B}/planejar")
-    page.get_by_role("textbox").first.fill("Aniversário de 30 anos em Botafogo para 40 pessoas, orçamento de 6 mil")
+    login_to(page, new_account(), "/planejar")  # a assistente exige conta desde 04/12/2026
+    page.locator("#chat-input").fill("Aniversário de 30 anos em Botafogo para 40 pessoas, orçamento de 6 mil")
     page.keyboard.press("Enter")
     fb = page.get_by_text("Esta resposta ajudou?")
     expect(fb.first).to_be_visible(timeout=30000); ok("resposta da IA mostra “Esta resposta ajudou?”")

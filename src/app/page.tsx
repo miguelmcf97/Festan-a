@@ -7,7 +7,7 @@ import { CategoryIcon, LinkButton } from "@/components/ui";
 import { listActiveCategories, providerCountByCategory, searchProviders } from "@/server/services/search";
 import { categoryName, groupName } from "@/lib/i18n";
 import { getT } from "@/server/i18n";
-import { getAnonKey, getCurrentUser } from "@/server/auth";
+import { getCurrentUser } from "@/server/auth";
 import { getAiUsage } from "@/server/services/ai-usage";
 import { navBadges } from "@/server/services/nav-badges";
 
@@ -17,12 +17,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
   const { ok } = await searchParams;
   const { lang, t } = await getT();
   const user = await getCurrentUser();
-  const anon = user ? null : await getAnonKey(false);
   const [cats, counts, featured, usage, badges] = await Promise.all([
     listActiveCategories(),
     providerCountByCategory(),
     searchProviders({ verifiedOnly: true, limit: 6, lang }),
-    getAiUsage({ userId: user?.id ?? null, anonKey: anon, role: user?.role }),
+    user ? getAiUsage({ userId: user.id, anonKey: null, role: user.role }) : Promise.resolve({ used: 0, limit: null, remaining: null }),
     user?.role === "CONSUMER" ? navBadges(user) : Promise.resolve(null),
   ]);
   const groups = [...new Set(cats.map((c) => c.group))];
@@ -49,7 +48,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
               <Link href="/fornecedores" className="font-semibold text-white underline underline-offset-4">{t("Quero encontrar fornecedores", "Find vendors")}</Link>
             </p>
           </div>
-          <HeroPrompt usage={usage} />
+          <HeroPrompt usage={usage} loggedIn={Boolean(user)} />
         </div>
       </section>
 

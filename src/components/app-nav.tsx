@@ -137,8 +137,8 @@ export function AppNav({ role, lang, user, badges }: { role: NavRole; lang: Lang
           </div>
         ) : (
           <div className="rounded-2xl bg-surface p-4">
-            <p className="font-semibold">{t("Crie sua conta para pedir orçamentos", "Create an account to request quotes")}</p>
-            <p className="mt-0.5 text-sm text-ink-soft">{t("Planejar com a IA não exige cadastro.", "Planning with the AI needs no sign-up.")}</p>
+            <p className="font-semibold">{t("Crie sua conta grátis", "Create a free account")}</p>
+            <p className="mt-0.5 text-sm text-ink-soft">{t("Com a conta você conversa com a assistente de IA e pede orçamentos.", "With an account you can chat with the AI assistant and request quotes.")}</p>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <Link href="/cadastrar" className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-pitanga text-sm font-semibold text-white"><UserPlus className="size-4" aria-hidden />{t("Criar conta", "Sign up")}</Link>
               <Link href="/entrar" className="inline-flex h-11 items-center justify-center rounded-full border border-line bg-white text-sm font-semibold">{t("Entrar", "Sign in")}</Link>

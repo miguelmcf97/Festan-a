@@ -1,4 +1,4 @@
-import re, sys
+import re, sys, glob, json, os, time, urllib.parse
 from playwright.sync_api import sync_playwright, expect
 B="http://localhost:3000"; S="/home/claude/shots"
 def login(page,email,nxt=""):
@@ -13,24 +13,18 @@ with sync_playwright() as p:
     ctx=br.new_context(viewport={"width":1366,"height":900}, bypass_csp=True); page=ctx.new_page()
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(B); page.screenshot(path=f"{S}/01-home.png", full_page=True)
-    # Jornada IA (anônima)
-    page.goto(f"{B}/planejar?q="+ "Quero fazer uma festa de aniversário infantil para 80 pessoas, no Rio de Janeiro, com orçamento de R$ 8.000. Quero brinquedos para crianças, churrasco, decoração e música.")
+    # Jornada IA (só com conta desde 04/12/2026): visitante vê o convite; após o login o texto é enviado
+    q="Quero fazer uma festa de aniversário infantil para 80 pessoas, no Rio de Janeiro, com orçamento de R$ 8.000. Quero brinquedos para crianças, churrasco, decoração e música."
+    page.goto(f"{B}/planejar?q="+q); page.wait_for_selector("text=Crie sua conta para usar a assistente"); assert page.locator("#chat-input").count()==0
+    login(page,"cliente@planfest.demo", urllib.parse.quote("/planejar?q="+urllib.parse.quote(q), safe=""))
     # o contador já desconta a mensagem no envio (2º teste de usabilidade)
     page.wait_for_selector("text=Você tem 2 de 3 mensagens"); page.wait_for_selector("text=em qual bairro", timeout=20000)
     page.fill("#chat-input","Jacarepaguá, dia 20/12. Ainda não tenho local"); page.keyboard.press("Enter")
     page.wait_for_selector("text=Montei um planejamento", timeout=20000)
     page.wait_for_timeout(500); page.screenshot(path=f"{S}/02-planejar.png", full_page=True)
-    conv = re.search(r"c=([\w-]+)", page.url).group(1)
     btns=page.get_by_role("button", name=re.compile("Solicitar orçamento"))
     print("cards com botão:", btns.count())
     btns.nth(0).click(); btns.nth(1).click()
-    page.get_by_role("button", name="Pedir orçamentos").click()
-    expect(page.get_by_text("Para enviar as solicitações, entre")).to_be_visible()
-    # login preserva a conversa (claimAnonymous)
-    login(page,"cliente@planfest.demo", f"/planejar?c={conv}")
-    print("após login:", page.url)
-    page.wait_for_selector("text=Montei um planejamento")
-    # a seleção feita como visitante continua após o login (2º teste de usabilidade)
     page.wait_for_selector("text=2 fornecedores selecionados")
     page.get_by_role("button", name="Pedir orçamentos").click()
     page.wait_for_function("document.querySelector('#qd-desc') && document.querySelector('#qd-desc').value.length > 10", timeout=10000)
@@ -97,15 +91,26 @@ with sync_playwright() as p:
     page.screenshot(path=f"{S}/13-home-en.png")
     page.goto(f"{B}/admin/fornecedores"); expect(page.get_by_role("heading", name="Vendors")).to_be_visible()
     page.get_by_role("button", name="Português").click(); page.wait_for_selector("text=Planejar com IA")
-    # Limite de 3 mensagens (visitante novo)
+    # Limite de 3 mensagens (conta nova; servidor com MAIL_OUTBOX_DIR para ler o código de confirmação)
     v=br.new_context(viewport={"width":1366,"height":900}, bypass_csp=True).new_page(); v.on("pageerror", lambda e: errors.append(str(e)))
-    v.goto(f"{B}/planejar"); v.wait_for_selector("text=Você tem 3 de 3 mensagens")
+    em=f"limite{int(time.time())}@exemplo.com.br"
+    v.goto(f"{B}/cadastrar?next=%2Fplanejar"); v.fill("#name","Limite IA"); v.fill("#email",em); v.fill("#password","senhaSegura123"); v.check("input[name=consent]"); v.locator("form button[type=submit]").click()
+    if "/confirmar-email" in (v.wait_for_url(re.compile(r"/(confirmar-email|planejar)")) or v.url):
+        out=os.environ.get("MAIL_OUTBOX_DIR","/tmp/planfest-outbox"); code=None
+        for _ in range(40):
+            for f in sorted(glob.glob(f"{out}/*.json"), reverse=True):
+                m=json.load(open(f))
+                if m["to"]==em: code=re.search(r"\b(\d{6})\b", m["text"]).group(1); break
+            if code: break
+            time.sleep(0.25)
+        v.fill("#code",code); v.get_by_role("button", name="Confirmar e-mail").click(); v.wait_for_url(re.compile(r"/planejar"))
+    v.wait_for_selector("text=Você tem 3 de 3 mensagens")
     for i,txt in enumerate(["Aniversário para 40 pessoas na Tijuca", "Orçamento de R$ 5 mil", "Sem decoração"]):
         v.fill("#chat-input",txt); v.keyboard.press("Enter"); v.wait_for_selector(f"text=Você {'tem '+str(2-i)+' de 3' if i<2 else 'usou as 3'}", timeout=20000)
         v.wait_for_function("document.querySelectorAll('.typing-dot').length === 0", timeout=20000)  # espera a resposta terminar
     v.wait_for_selector("text=Suas mensagens com a assistente acabaram"); assert v.locator("#chat-input").count()==0
     v.screenshot(path=f"{S}/14-limite-ia.png", full_page=True)
-    r=v.request.post(f"{B}/api/ai/chat", data={"message":"mais uma"}); assert r.status==429 and r.json()["code"]=="AI_LIMIT", r.status
+    r=v.request.post(f"{B}/api/ai/chat", data={"message":"mais uma"}, headers={"Origin":B}); assert r.status==429 and r.json()["code"]=="AI_LIMIT", r.status
     print("limite de 3 mensagens: OK (4ª recusada com 429)")
     # Mobile
     m=br.new_context(viewport={"width":390,"height":844}, is_mobile=True).new_page()

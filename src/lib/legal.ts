@@ -3,7 +3,7 @@
  * Configure na Netlify antes do lançamento — sem elas, as páginas mostram "[a definir]" e
  * Administração → Lançamento aponta a pendência.
  */
-export const TERMS_VERSION = "2026-12-02";
+export const TERMS_VERSION = "2026-12-04";
 
 export type LegalInfo = {
   name: string | null; // razão social ou nome do empresário

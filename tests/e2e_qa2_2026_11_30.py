@@ -4,6 +4,7 @@
 #   AI_PROVIDER=anthropic ANTHROPIC_API_KEY=teste ANTHROPIC_BASE_URL=http://localhost:4012 GEOCODER=off npm start
 import os, re, subprocess
 from playwright.sync_api import sync_playwright, expect
+from e2e_helpers import new_account, login_to
 
 B = "http://localhost:3000"
 S = "/home/claude/shots"
@@ -26,9 +27,9 @@ with sync_playwright() as p:
     conv = sql(f"insert into ai_conversations (id, user_id, provider, model, prompt_version) values (gen_random_uuid()::text, '{uid}', 'anthropic', 'x', 'x') returning id").splitlines()[0]
     sql(f"insert into ai_messages (id, conversation_id, role, content) select gen_random_uuid()::text, '{conv}', 'USER', 'msg antiga' from generate_series(1,3)")
 
-    # ── Visitante: contador no envio, indicador de carregamento, plano antes do texto ──
+    # ── Conta nova (a IA exige conta desde 04/12/2026): contador no envio, indicador de carregamento, plano antes do texto ──
     ctx, page = fresh()
-    page.goto(f"{B}/planejar")
+    login_to(page, new_account(), "/planejar")
     expect(page.get_by_text("Você tem 3 de 3 mensagens")).to_be_visible()
     page.fill("#chat-input", MSG); page.keyboard.press("Enter")
     expect(page.get_by_text("Você tem 2 de 3 mensagens")).to_be_visible(timeout=1500)
@@ -52,20 +53,22 @@ with sync_playwright() as p:
         assert a == 0 or a >= mn, r
     ok("verba de cada serviço ≥ mínimo estimado (ou 'fora do orçamento')")
 
-    # ── Seleção e saldo sobrevivem ao login ──
+    # ── Seleção vira pedido de orçamento (já logado) ──
     page.get_by_role("button", name=re.compile("Solicitar orçamento")).first.click()
     expect(page.get_by_text("1 fornecedor selecionado")).to_be_visible()
     page.get_by_role("button", name="Pedir orçamentos").click()
-    page.get_by_role("link", name="Já tenho conta").click()
-    login(page, "cliente@planfest.demo")
-    page.wait_for_url(re.compile(r"/planejar\?c="), timeout=15000)
-    expect(page.get_by_role("dialog")).to_be_visible()
     expect(page.get_by_role("button", name=re.compile("Enviar 1 solicitação"))).to_be_visible()
-    ok("após o login, o pedido reabre com o fornecedor selecionado")
+    ok("seleção abre o pedido com o fornecedor escolhido")
     page.keyboard.press("Escape")
-    expect(page.get_by_text("Você tem 2 de 3 mensagens")).to_be_visible()
-    ok("saldo da conversa de visitante mantido após o login (conta já sem mensagens)")
-    page.goto(B); expect(page.get_by_text("Suas mensagens com a assistente acabaram")).to_be_visible()
+    # conversa antiga de visitante (antes de 04/12/2026) mantém o saldo de visitante depois do login
+    anon = "visitante-antigo-e2e"
+    vconv = sql(f"insert into ai_conversations (id, user_id, origin_anon_key, provider, model, prompt_version) values (gen_random_uuid()::text, '{uid}', '{anon}', 'anthropic', 'x', 'x') returning id").splitlines()[0]
+    sql(f"insert into ai_messages (id, conversation_id, role, content) values (gen_random_uuid()::text, '{vconv}', 'USER', 'msg de visitante')")
+    p2 = br.new_context(viewport={"width": 1366, "height": 900}).new_page()
+    login_to(p2, "cliente@planfest.demo", f"/planejar?c={vconv}")
+    expect(p2.get_by_text("Você tem 2 de 3 mensagens")).to_be_visible()
+    ok("conversa antiga de visitante mantém o saldo de visitante (conta já sem mensagens)")
+    p2.goto(B); expect(p2.get_by_text("Suas mensagens com a assistente acabaram")).to_be_visible()
     ok("na home, vale o saldo da conta (esgotado)")
     ctx.close()
 

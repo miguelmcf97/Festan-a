@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { chat } from "@/server/ai/agent";
-import { clientIp, getAnonKey, getCurrentUser } from "@/server/auth";
+import { clientIp, getCurrentUser } from "@/server/auth";
+import { emailEnabled } from "@/server/email";
 import { LIMITS, rateLimit } from "@/server/security/rate-limit";
 import { sameOrigin } from "@/server/security/origin";
 import { getAiUsage } from "@/server/services/ai-usage";
@@ -27,10 +28,21 @@ export async function POST(req: Request) {
   const { lang, t } = await getT();
   if (!parsed.success) return NextResponse.json({ error: t("Mensagem inválida.", "Invalid message.") }, { status: 400 });
 
+  // A assistente é exclusiva de quem tem conta (custo da IA, 04/12/2026): visitante e e-mail não confirmado não usam.
   const user = await getCurrentUser();
-  const anonKey = user ? null : await getAnonKey(true);
+  if (!user)
+    return NextResponse.json(
+      { error: t("Entre ou crie sua conta grátis para conversar com a assistente.", "Sign in or create a free account to chat with the assistant."), code: "AI_LOGIN" },
+      { status: 401 },
+    );
+  if (!user.emailVerified && emailEnabled())
+    return NextResponse.json(
+      { error: t("Confirme seu e-mail para conversar com a assistente.", "Confirm your email to chat with the assistant."), code: "AI_VERIFY" },
+      { status: 403 },
+    );
+  const anonKey = null;
   const ip = await clientIp();
-  const rl = await rateLimit(`ai:${user?.id ?? anonKey ?? ip}`, LIMITS.aiChat.limit, LIMITS.aiChat.windowMs);
+  const rl = await rateLimit(`ai:${user.id}`, LIMITS.aiChat.limit, LIMITS.aiChat.windowMs);
   const ipRl = await rateLimit(`ai-ip:${ip}`, LIMITS.aiChat.limit * 3, LIMITS.aiChat.windowMs);
   if (!rl.ok || !ipRl.ok) {
     return NextResponse.json(
@@ -39,7 +51,7 @@ export async function POST(req: Request) {
     );
   }
   // Limite de mensagens por cliente (redução de custo). A mensagem que falhar não é descontada.
-  const usage = await getAiUsage({ userId: user?.id ?? null, anonKey, role: user?.role, conversationId: parsed.data.conversationId });
+  const usage = await getAiUsage({ userId: user.id, anonKey, role: user.role, conversationId: parsed.data.conversationId });
   if (usage.remaining !== null && usage.remaining <= 0) {
     return NextResponse.json(
       {
@@ -53,7 +65,7 @@ export async function POST(req: Request) {
       { status: 429 },
     );
   }
-  const args = { message: parsed.data.message, conversationId: parsed.data.conversationId, userId: user?.id ?? null, anonKey, lang, usage };
+  const args = { message: parsed.data.message, conversationId: parsed.data.conversationId, userId: user.id, anonKey, lang, usage };
 
   if (!(req.headers.get("accept") ?? "").includes("application/x-ndjson")) {
     return NextResponse.json(await chat(args));
