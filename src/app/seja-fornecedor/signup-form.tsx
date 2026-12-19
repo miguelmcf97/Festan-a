@@ -5,7 +5,7 @@ import { useActionState, useEffect, useState } from "react";
 import { FileText, ImagePlus, X } from "lucide-react";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui";
 import { KeepForm } from "@/components/keep-form";
-import { LocationFields } from "@/components/location-fields";
+import { AddressFields, CoverageFields } from "@/components/provider-address";
 import { uploadMedia } from "@/components/media-uploader";
 import { providerSignupAction } from "./actions";
 import { useLang } from "@/components/i18n-client";
@@ -17,9 +17,13 @@ const MAX_PHOTOS = 8;
 export function ProviderSignupForm({
   categories,
   loggedIn,
+  municipalities,
+  metro,
 }: {
   categories: { id: string; slug: string; name: string; group: string }[];
   loggedIn: boolean;
+  municipalities: { ibge: string; name: string }[];
+  metro: string[];
 }) {
   const [state, action, pending] = useActionState(providerSignupAction, undefined);
   const { lang, t } = useLang();
@@ -102,10 +106,10 @@ export function ProviderSignupForm({
       </fieldset>
 
       <fieldset className="space-y-4">
-        <legend className="font-display text-xl font-bold">{t("Onde você atende", "Where you work")}</legend>
+        <legend className="font-display text-xl font-bold">{t("Endereço e onde você atende", "Address and where you work")}</legend>
         <div className="grid gap-4 sm:grid-cols-2">
-          <LocationFields errors={{ city: fe.city, neighborhood: fe.neighborhood }} />
-          <Field label={t("Raio de atendimento (km)", "Service radius (km)")} htmlFor="rk"><Input id="rk" name="serviceRadiusKm" type="number" min={1} max={150} defaultValue={25} /></Field>
+          <AddressFields errors={fe} />
+          <CoverageFields municipalities={municipalities} metro={metro} error={fe.coverage} />
         </div>
       </fieldset>
 

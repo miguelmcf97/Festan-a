@@ -121,3 +121,17 @@ export function closestNeighborhood(input: string, names: string[]): string | nu
   }
   return null;
 }
+
+/** Municípios dos estados aceitos para fornecedores (lista de cobertura), em ordem alfabética. */
+export function providerMunicipalities(ufs: string[] = PROVIDER_UFS): Municipality[] {
+  return MUNIS.filter((m) => ufs.includes(m.uf)).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+}
+
+export const muniByIbge = (ibge: string): Municipality | undefined => MUNIS.find((m) => m.ibge === ibge);
+
+/** Região Metropolitana do Rio de Janeiro (22 municípios; Lei Complementar estadual 184/2018). Atalho do campo de cobertura. */
+export const METRO_RJ = [
+  "Rio de Janeiro", "Belford Roxo", "Cachoeiras de Macacu", "Duque de Caxias", "Guapimirim", "Itaboraí", "Itaguaí", "Japeri",
+  "Magé", "Maricá", "Mesquita", "Nilópolis", "Niterói", "Nova Iguaçu", "Paracambi", "Petrópolis", "Queimados", "Rio Bonito",
+  "São Gonçalo", "São João de Meriti", "Seropédica", "Tanguá",
+];

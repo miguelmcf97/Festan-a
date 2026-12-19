@@ -1,0 +1,298 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import { and, asc, count, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { BusinessRuleError } from "@/lib/quote-rules";
+import { normalizePixKey } from "@/lib/pix";
+import { reaisToCents } from "@/lib/format";
+import { db } from "../db";
+import { eventGifts, eventGuests, eventSiteMedia, eventSites, events, giftContributions } from "../db/schema";
+
+/**
+ * Página do evento do anfitrião (cliente). Regras em docs/REGRAS_DE_NEGOCIO.md §"Página do evento".
+ * - Só o dono edita; convidados veem a página publicada apenas pelo link pessoal (/convite/{token}).
+ * - Presentes em dinheiro: Pix direto para a chave do anfitrião. A Planfest não recebe, não repassa e não cobra
+ *   taxa sobre esses valores (taxa sobre contribuições só com pagamento integrado — Fase 4). Os valores são
+ *   "informados pelo convidado" até o anfitrião confirmar o recebimento.
+ */
+
+export const SITE_LIMITS = { guests: 500, gifts: 60, photos: 8, maxCompanions: 10 } as const;
+
+/** Paletas da identidade da página (cores da marca e tons de festa). */
+export const THEMES = {
+  pitanga: { pt: "Pitanga", en: "Pitanga", bg: "#FFF1F0", accent: "#E5384F", ink: "#2A1846" },
+  maracuja: { pt: "Maracujá", en: "Passion fruit", bg: "#FFF7E0", accent: "#C98A00", ink: "#2A1846" },
+  folha: { pt: "Folha", en: "Leaf", bg: "#EAF7F1", accent: "#0F8A68", ink: "#123B30" },
+  lavanda: { pt: "Lavanda", en: "Lavender", bg: "#F3EEFF", accent: "#6B4BC8", ink: "#2A1846" },
+  oceano: { pt: "Oceano", en: "Ocean", bg: "#EAF4FB", accent: "#1C6FA8", ink: "#12304A" },
+  noite: { pt: "Noite", en: "Night", bg: "#1E1433", accent: "#FFC23D", ink: "#FBF7F2" },
+} as const;
+export type ThemeKey = keyof typeof THEMES;
+export const themeOf = (k: string) => THEMES[(k in THEMES ? k : "pitanga") as ThemeKey];
+
+const newToken = () => randomBytes(16).toString("base64url"); // 22 caracteres, imprevisível
+
+// ───────────── Acesso ─────────────
+
+export async function mySite(ownerId: string, siteId: string) {
+  const s = await db.query.eventSites.findFirst({ where: and(eq(eventSites.id, siteId), eq(eventSites.ownerId, ownerId)) });
+  if (!s) throw new BusinessRuleError("Página não encontrada.");
+  return s;
+}
+
+export async function mySites(ownerId: string) {
+  const sites = await db.query.eventSites.findMany({ where: eq(eventSites.ownerId, ownerId), orderBy: desc(eventSites.updatedAt) });
+  const stats = await Promise.all(sites.map((s) => siteStats(s.id)));
+  return sites.map((s, i) => ({ ...s, stats: stats[i] }));
+}
+
+// ───────────── Página ─────────────
+
+export async function createSite(ownerId: string, input: { title: string; eventId?: string | null }) {
+  const title = input.title.trim().slice(0, 80);
+  if (title.length < 3) throw new BusinessRuleError("Dê um nome para a página (ex.: Aniversário de 6 anos da Lara).");
+  const [{ n }] = await db.select({ n: count() }).from(eventSites).where(eq(eventSites.ownerId, ownerId));
+  if (n >= 20) throw new BusinessRuleError("Você já tem 20 páginas de evento. Apague uma para criar outra.");
+  // Pode partir de um evento já planejado na Planfest (data e local vêm junto)
+  const ev = input.eventId ? await db.query.events.findFirst({ where: and(eq(events.id, input.eventId), eq(events.ownerId, ownerId)), with: { location: true } }) : null;
+  const [s] = await db
+    .insert(eventSites)
+    .values({
+      ownerId,
+      eventId: ev?.id ?? null,
+      title,
+      date: ev?.date ?? null,
+      venueAddress: ev?.location ? `${ev.location.name}, ${ev.location.city}` : (ev?.locationText ?? null),
+    })
+    .returning();
+  return s;
+}
+
+const text = (max: number) => z.string().trim().max(max).optional().transform((v) => v || null);
+export const siteSchema = z.object({
+  title: z.string().trim().min(3, "Dê um nome para a página").max(80),
+  hosts: text(80),
+  story: text(3000),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida").optional().or(z.literal("")).transform((v) => v || null),
+  time: z.string().regex(/^\d{2}:\d{2}$/, "Horário inválido (ex.: 16:00)").optional().or(z.literal("")).transform((v) => v || null),
+  venueName: text(80),
+  venueAddress: text(160),
+  dressCode: text(80),
+  theme: z.enum(Object.keys(THEMES) as [ThemeKey, ...ThemeKey[]]).default("pitanga"),
+  rsvpDeadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Prazo inválido").optional().or(z.literal("")).transform((v) => v || null),
+});
+
+export async function updateSite(ownerId: string, siteId: string, data: z.infer<typeof siteSchema>) {
+  await mySite(ownerId, siteId);
+  if (data.rsvpDeadline && data.date && data.rsvpDeadline > data.date) throw new BusinessRuleError("O prazo para confirmar presença precisa ser antes da data da festa.");
+  await db.update(eventSites).set(data).where(eq(eventSites.id, siteId));
+}
+
+export const pixSchema = z.object({
+  giftsEnabled: z.boolean(),
+  giftsIntro: text(400),
+  pixKey: text(80),
+  pixName: text(25),
+  pixCity: text(15),
+});
+
+export async function updateGiftSettings(ownerId: string, siteId: string, d: z.infer<typeof pixSchema>) {
+  await mySite(ownerId, siteId);
+  let key: string | null = null;
+  if (d.pixKey) {
+    const k = normalizePixKey(d.pixKey);
+    if (!k.ok) throw new BusinessRuleError("Chave Pix inválida. Use CPF, CNPJ, celular com DDD, e-mail ou chave aleatória.");
+    key = k.key;
+    if (!d.pixName || !d.pixCity) throw new BusinessRuleError("Informe o nome e a cidade do titular da chave Pix (aparecem no banco do convidado).");
+  }
+  await db.update(eventSites).set({ giftsEnabled: d.giftsEnabled, giftsIntro: d.giftsIntro, pixKey: key, pixName: key ? d.pixName : null, pixCity: key ? d.pixCity : null }).where(eq(eventSites.id, siteId));
+}
+
+/** Publicar exige data e local; com presentes em dinheiro ativos, também a chave Pix. */
+export async function setPublished(ownerId: string, siteId: string, publish: boolean) {
+  const s = await mySite(ownerId, siteId);
+  if (publish) {
+    const missing: string[] = [];
+    if (!s.date) missing.push("data");
+    if (!s.venueName && !s.venueAddress) missing.push("local");
+    if (s.giftsEnabled) {
+      const [{ n }] = await db.select({ n: count() }).from(eventGifts).where(and(eq(eventGifts.siteId, siteId), eq(eventGifts.active, true)));
+      if (n > 0 && !s.pixKey) missing.push("chave Pix para os presentes");
+    }
+    if (missing.length) throw new BusinessRuleError(`Para publicar, falta: ${missing.join(", ")}.`);
+  }
+  await db.update(eventSites).set({ status: publish ? "PUBLISHED" : "DRAFT" }).where(eq(eventSites.id, siteId));
+}
+
+export async function deleteSite(ownerId: string, siteId: string) {
+  await mySite(ownerId, siteId);
+  await db.delete(eventSites).where(eq(eventSites.id, siteId)); // convidados, presentes, fotos e contribuições em cascata
+}
+
+// ───────────── Convidados ─────────────
+
+/** "Ana Souza; 2; Família" → nome, acompanhantes, grupo. Uma linha por convidado (ou família). */
+export function parseGuestLines(raw: string): { name: string; maxCompanions: number; groupName: string | null }[] {
+  return raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const [name, comp, group] = l.split(/[;\t]/).map((x) => x.trim());
+      const n = Math.max(0, Math.min(SITE_LIMITS.maxCompanions, Number.parseInt(comp ?? "0", 10) || 0));
+      return { name: name.slice(0, 80), maxCompanions: n, groupName: group ? group.slice(0, 40) : null };
+    })
+    .filter((g) => g.name.length >= 2);
+}
+
+export async function addGuests(ownerId: string, siteId: string, list: { name: string; maxCompanions: number; groupName: string | null }[]) {
+  await mySite(ownerId, siteId);
+  if (!list.length) throw new BusinessRuleError("Escreva pelo menos um nome (um por linha).");
+  const [{ n }] = await db.select({ n: count() }).from(eventGuests).where(eq(eventGuests.siteId, siteId));
+  if (n + list.length > SITE_LIMITS.guests) throw new BusinessRuleError(`Limite de ${SITE_LIMITS.guests} convites por página.`);
+  await db.insert(eventGuests).values(list.map((g) => ({ ...g, siteId, token: newToken() })));
+  return list.length;
+}
+
+export async function updateGuest(ownerId: string, siteId: string, guestId: string, d: { name: string; maxCompanions: number; groupName: string | null }) {
+  await mySite(ownerId, siteId);
+  const g = await db.query.eventGuests.findFirst({ where: and(eq(eventGuests.id, guestId), eq(eventGuests.siteId, siteId)) });
+  if (!g) throw new BusinessRuleError("Convidado não encontrado.");
+  await db
+    .update(eventGuests)
+    .set({ name: d.name, groupName: d.groupName, maxCompanions: d.maxCompanions, companions: Math.min(g.companions, d.maxCompanions) })
+    .where(eq(eventGuests.id, guestId));
+}
+
+export async function removeGuest(ownerId: string, siteId: string, guestId: string) {
+  await mySite(ownerId, siteId);
+  await db.delete(eventGuests).where(and(eq(eventGuests.id, guestId), eq(eventGuests.siteId, siteId)));
+}
+
+/** Troca o link pessoal (se foi encaminhado para quem não devia). O link antigo para de funcionar. */
+export async function resetGuestLink(ownerId: string, siteId: string, guestId: string) {
+  await mySite(ownerId, siteId);
+  await db.update(eventGuests).set({ token: newToken() }).where(and(eq(eventGuests.id, guestId), eq(eventGuests.siteId, siteId)));
+}
+
+// ───────────── Presentes ─────────────
+
+export const giftSchema = z.object({
+  name: z.string().trim().min(2, "Dê um nome ao presente").max(80),
+  description: text(240),
+  amount: z.string().optional(),
+});
+
+export async function addGift(ownerId: string, siteId: string, d: z.infer<typeof giftSchema>) {
+  await mySite(ownerId, siteId);
+  const [{ n }] = await db.select({ n: count() }).from(eventGifts).where(eq(eventGifts.siteId, siteId));
+  if (n >= SITE_LIMITS.gifts) throw new BusinessRuleError(`Limite de ${SITE_LIMITS.gifts} presentes por página.`);
+  const amount = reaisToCents(d.amount);
+  if (amount != null && (amount < 100 || amount > 5_000_000)) throw new BusinessRuleError("Use um valor entre R$ 1 e R$ 50.000, ou deixe em branco para valor livre.");
+  await db.insert(eventGifts).values({ siteId, name: d.name, description: d.description, amount, sortOrder: n });
+}
+
+export async function removeGift(ownerId: string, siteId: string, giftId: string) {
+  await mySite(ownerId, siteId);
+  // contribuições já informadas ficam (sem o vínculo com o presente)
+  await db.delete(eventGifts).where(and(eq(eventGifts.id, giftId), eq(eventGifts.siteId, siteId)));
+}
+
+/** O anfitrião confere no extrato e confirma (ou desconsidera) o Pix informado pelo convidado. */
+export async function setContributionStatus(ownerId: string, siteId: string, contributionId: string, status: "CONFIRMED" | "CANCELLED" | "DECLARED") {
+  await mySite(ownerId, siteId);
+  await db
+    .update(giftContributions)
+    .set({ status, confirmedAt: status === "CONFIRMED" ? new Date() : null })
+    .where(and(eq(giftContributions.id, contributionId), eq(giftContributions.siteId, siteId)));
+}
+
+// ───────────── Lado do convidado (link pessoal) ─────────────
+
+/** Página publicada vista pelo convidado. Rascunho ou link trocado → não encontrado. */
+export async function guestView(token: string) {
+  if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) return null;
+  const guest = await db.query.eventGuests.findFirst({ where: eq(eventGuests.token, token) });
+  if (!guest) return null;
+  const site = await db.query.eventSites.findFirst({ where: and(eq(eventSites.id, guest.siteId), eq(eventSites.status, "PUBLISHED")) });
+  if (!site) return null;
+  const [gifts, media] = await Promise.all([
+    db.query.eventGifts.findMany({ where: and(eq(eventGifts.siteId, site.id), eq(eventGifts.active, true)), orderBy: asc(eventGifts.sortOrder) }),
+    db.select({ id: eventSiteMedia.id }).from(eventSiteMedia).where(eq(eventSiteMedia.siteId, site.id)).orderBy(asc(eventSiteMedia.sortOrder)),
+  ]);
+  if (!guest.openedAt) await db.update(eventGuests).set({ openedAt: new Date() }).where(eq(eventGuests.id, guest.id));
+  return { guest, site, gifts, media };
+}
+
+/** Até o fim do prazo (ou do dia da festa, se não houver prazo) o convidado pode mudar a resposta. */
+export function rsvpOpen(site: { date: string | null; rsvpDeadline: string | null }, today: string) {
+  const limit = site.rsvpDeadline ?? site.date;
+  return !limit || today <= limit;
+}
+
+export const rsvpSchema = z.object({
+  rsvp: z.enum(["YES", "NO"], { message: "Escolha se você vai ou não" }),
+  companions: z.coerce.number().int().min(0).max(SITE_LIMITS.maxCompanions).default(0),
+  companionNames: text(300),
+  message: text(600),
+});
+
+export async function respondRsvp(token: string, d: z.infer<typeof rsvpSchema>, today: string) {
+  const v = await guestView(token);
+  if (!v) throw new BusinessRuleError("Convite não encontrado.");
+  if (!rsvpOpen(v.site, today)) throw new BusinessRuleError("O prazo para confirmar presença terminou. Fale direto com os anfitriões.");
+  const companions = d.rsvp === "YES" ? Math.min(d.companions, v.guest.maxCompanions) : 0;
+  await db
+    .update(eventGuests)
+    .set({ rsvp: d.rsvp, companions, companionNames: d.rsvp === "YES" && companions ? d.companionNames : null, message: d.message, respondedAt: new Date() })
+    .where(eq(eventGuests.id, v.guest.id));
+  return v;
+}
+
+export const contributionSchema = z.object({
+  giftId: z.string().optional().transform((v) => v || null),
+  amount: z.string().min(1, "Informe o valor"),
+  guestName: z.string().trim().min(2, "Informe seu nome").max(80),
+  message: text(400),
+});
+
+/** O convidado informa que fez o Pix. Fica "informado pelo convidado" até o anfitrião confirmar. */
+export async function declareContribution(token: string, d: z.infer<typeof contributionSchema>) {
+  const v = await guestView(token);
+  if (!v) throw new BusinessRuleError("Convite não encontrado.");
+  if (!v.site.giftsEnabled || !v.site.pixKey) throw new BusinessRuleError("Os anfitriões não ativaram presentes em dinheiro.");
+  const gift = d.giftId ? v.gifts.find((g) => g.id === d.giftId) : null;
+  if (d.giftId && !gift) throw new BusinessRuleError("Presente não encontrado.");
+  const amount = reaisToCents(d.amount);
+  if (!amount || amount < 100 || amount > 5_000_000) throw new BusinessRuleError("Informe um valor entre R$ 1 e R$ 50.000.");
+  const [{ n }] = await db.select({ n: count() }).from(giftContributions).where(eq(giftContributions.guestId, v.guest.id));
+  if (n >= 20) throw new BusinessRuleError("Você já informou muitos presentes. Fale direto com os anfitriões.");
+  await db.insert(giftContributions).values({ siteId: v.site.id, giftId: gift?.id ?? null, guestId: v.guest.id, guestName: d.guestName, amount, message: d.message });
+}
+
+// ───────────── Painel ─────────────
+
+export async function siteStats(siteId: string) {
+  const [[g], [c]] = await Promise.all([
+    db
+      .select({
+        invites: count(),
+        opened: sql<number>`count(${eventGuests.openedAt})::int`,
+        yes: sql<number>`count(*) filter (where ${eventGuests.rsvp} = 'YES')::int`,
+        no: sql<number>`count(*) filter (where ${eventGuests.rsvp} = 'NO')::int`,
+        people: sql<number>`coalesce(sum(case when ${eventGuests.rsvp} = 'YES' then 1 + ${eventGuests.companions} else 0 end), 0)::int`,
+        messages: sql<number>`count(${eventGuests.message})::int`,
+      })
+      .from(eventGuests)
+      .where(eq(eventGuests.siteId, siteId)),
+    db
+      .select({
+        declared: sql<number>`coalesce(sum(${giftContributions.amount}) filter (where ${giftContributions.status} = 'DECLARED'), 0)::int`,
+        confirmed: sql<number>`coalesce(sum(${giftContributions.amount}) filter (where ${giftContributions.status} = 'CONFIRMED'), 0)::int`,
+        count: sql<number>`count(*) filter (where ${giftContributions.status} <> 'CANCELLED')::int`,
+      })
+      .from(giftContributions)
+      .where(eq(giftContributions.siteId, siteId)),
+  ]);
+  return { ...g, pending: g.invites - g.yes - g.no, ...c };
+}

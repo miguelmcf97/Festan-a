@@ -24,6 +24,7 @@ async function load(slug: string) {
       location: true,
       categories: { with: { category: true } },
       serviceAreas: { with: { location: true } },
+      coverage: { columns: { city: true }, orderBy: (c, { asc }) => [asc(c.city)] },
       services: { where: (s, { eq }) => eq(s.active, true), with: { category: true } },
       portfolio: true,
       media: { columns: { id: true, caption: true }, where: (m, { eq }) => eq(m.kind, "PHOTO"), orderBy: (m, { asc }) => [asc(m.sortOrder)] },
@@ -94,7 +95,7 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
           {p.shortPitch && <p className="mt-1 text-lg text-ink-soft">{p.shortPitch}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-soft">
             <Stars value={p.avgRating} count={p.reviewCount} />
-            <span className="inline-flex items-center gap-1"><MapPin className="size-4" aria-hidden />{p.location.name}, {p.location.city} · {t("atende até", "serves up to")} {p.serviceRadiusKm} km</span>
+            <span className="inline-flex items-center gap-1"><MapPin className="size-4" aria-hidden />{p.location.name}, {p.location.city} · {p.coverage.length ? coverageLabel(p.coverage.map((c) => c.city), t) : `${t("atende até", "serves up to")} ${p.serviceRadiusKm} km`}</span>
             {p.maxGuests && <span className="inline-flex items-center gap-1"><Users className="size-4" aria-hidden />{p.minGuests ? `${p.minGuests} ${t("a", "to")} ` : `${t("até", "up to")} `}{p.maxGuests} {t("convidados", "guests")}</span>}
             {p.avgResponseHrs != null && <span className="inline-flex items-center gap-1"><Clock className="size-4" aria-hidden />{t("responde em", "replies in")} ~{Math.round(p.avgResponseHrs)}h</span>}
           </div>
@@ -196,4 +197,12 @@ export default async function ProviderPage({ params }: { params: Promise<{ slug:
       </MobileActionBar>
     </div>
   );
+}
+
+/** "atende Niterói, São Gonçalo e mais 3 cidades" (lista completa no title). */
+function coverageLabel(cities: string[], t: (pt: string, en: string) => string) {
+  if (cities.length >= 92) return t("atende todo o estado do RJ", "serves the whole state of RJ");
+  const shown = cities.slice(0, 3).join(", ");
+  const rest = cities.length - 3;
+  return rest > 0 ? t(`atende ${shown} e mais ${rest} ${rest === 1 ? "cidade" : "cidades"}`, `serves ${shown} and ${rest} more ${rest === 1 ? "city" : "cities"}`) : t(`atende ${shown}`, `serves ${shown}`);
 }

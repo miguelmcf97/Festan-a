@@ -54,7 +54,8 @@ function Portugues({ l }: { l: LegalInfo }) {
           <li><strong>Conta:</strong> nome, e-mail, celular (opcional), senha (guardada só como hash, nunca em texto), data de aceite dos termos, data de confirmação do e-mail e sua escolha sobre receber novidades.</li>
           <li><strong>Planejamento:</strong> o que você informa sobre a festa (tipo, data, bairro, número de convidados, orçamento, preferências) e as mensagens trocadas com a assistente de IA. Conversar com a assistente exige uma conta; planejamentos de visitante feitos antes de 04/12/2026 ficam ligados a um identificador aleatório num cookie até serem levados para uma conta ou apagados no prazo abaixo.</li>
           <li><strong>Negociação:</strong> solicitações de orçamento, mensagens com fornecedores, propostas, reservas, contratações, avaliações e reclamações.</li>
-          <li><strong>Fornecedores:</strong> nome fantasia, razão social, CPF ou CNPJ (nunca exibido publicamente), nome do responsável, e-mail e telefone comerciais, bairro e município, raio de atendimento, descrição, faixa de preços, categorias, agenda, fotos e o documento enviado para verificação (visível só ao próprio fornecedor e à administração).</li>
+          <li><strong>Fornecedores:</strong> nome fantasia, razão social, CPF ou CNPJ (nunca exibido publicamente), nome do responsável, e-mail e telefone comerciais, endereço da base com CEP (rua, número e CEP visíveis só ao próprio fornecedor e à administração; no catálogo aparecem bairro e município), cidades atendidas, descrição, faixa de preços, categorias, agenda, fotos, o documento enviado para verificação (visível só ao próprio fornecedor e à administração) e as mensagens trocadas com a equipe Planfest sobre o cadastro.</li>
+          <li><strong>Página do evento e convidados:</strong> quando você cria a página da sua festa, guardamos o que você escreve nela (título, anfitriões, história, data, local, fotos), a sua chave Pix e o nome/cidade do titular (mostrados aos convidados para o pagamento), a lista de convidados que você cadastra (nome, grupo, número de acompanhantes) e o que cada convidado responde pelo link pessoal: presença, nomes dos acompanhantes, mensagem e os presentes que ele informar (nome, valor e recado). A Planfest não recebe nem guarda dados bancários dos convidados: o Pix é feito no app do banco de cada um.</li>
           <li><strong>Uso e segurança:</strong> endereço IP, navegador, data e hora de acesso, ações relevantes na conta (registros de acesso e de auditoria) e contadores de tentativas para bloquear abusos.</li>
         </ul>
       ),
@@ -71,6 +72,8 @@ function Portugues({ l }: { l: LegalInfo }) {
             <tr><td>Segurança da plataforma: limites de tentativas, prevenção a fraudes, verificação de documento e contato de fornecedores, moderação de avaliações.</td><td>Legítimo interesse (art. 7º, IX), sempre limitado ao necessário.</td></tr>
             <tr><td>Guardar registros de acesso (IP, data e hora).</td><td>Obrigação legal — Marco Civil da Internet, art. 15 (art. 7º, II).</td></tr>
             <tr><td>Guardar o histórico de negociações depois que uma conta é excluída.</td><td>Exercício regular de direitos em processo (art. 7º, VI) e art. 16 da LGPD.</td></tr>
+            <tr><td>Página do evento: mostrar a página aos convidados pelo link pessoal, registrar confirmações, mensagens e presentes informados e exibir tudo no painel do anfitrião.</td><td>Execução de contrato com o anfitrião (art. 7º, V). Para os convidados, legítimo interesse do anfitrião e da Planfest em organizar o evento para o qual foram convidados (art. 7º, IX); o convidado só informa o que quiser.</td></tr>
+            <tr><td>Conversar com fornecedores sobre o cadastro (dados que faltam, documentos, avisos) e conferir o endereço e as cidades atendidas.</td><td>Execução de contrato (art. 7º, V) e legítimo interesse na segurança do catálogo (art. 7º, IX).</td></tr>
             <tr><td>Melhorar a assistente de IA a partir das avaliações “ajudou / não ajudou” das respostas.</td><td>Legítimo interesse (art. 7º, IX). A equipe lê só a pergunta, a resposta e o comentário avaliados, sem nome nem contato.</td></tr>
             <tr><td>Enviar dicas e novidades por e-mail.</td><td>Consentimento (art. 7º, I), que você pode retirar a qualquer momento em Minha conta.</td></tr>
           </tbody>
@@ -95,6 +98,8 @@ function Portugues({ l }: { l: LegalInfo }) {
       body: (
         <ul>
           <li><strong>Fornecedores que você escolher:</strong> recebem a descrição do evento (tipo, data, bairro, convidados, verba), seu primeiro nome e as mensagens da solicitação. Nome completo, e-mail e celular só são mostrados ao fornecedor depois que ele confirma a contratação.</li>
+          <li><strong>Convidados de uma página de evento:</strong> quem tem o link pessoal vê o conteúdo publicado pelo anfitrião, inclusive a chave Pix e o nome do titular. As respostas e os presentes de cada convidado só aparecem para o anfitrião, nunca para os outros convidados.</li>
+          <li><strong>Consulta de CEP:</strong> o CEP digitado pelo fornecedor é consultado no ViaCEP ou na BrasilAPI só para preencher rua, bairro e município.</li>
           <li><strong>Clientes:</strong> veem o perfil público do fornecedor (nome fantasia, descrição, fotos, região, preços, avaliações). CPF, CNPJ e documentos nunca são públicos.</li>
           <li><strong>Operadores que mantêm o serviço:</strong> Netlify (hospedagem do site, EUA), Neon (banco de dados), Anthropic (assistente de IA, EUA), o provedor de envio de e-mails e o OpenStreetMap/Nominatim (recebe só o bairro e o município do fornecedor para localizar o ponto no mapa).</li>
           <li><strong>Autoridades:</strong> quando houver obrigação legal ou ordem judicial.</li>
@@ -119,6 +124,8 @@ function Portugues({ l }: { l: LegalInfo }) {
             <tr><td>Solicitações, propostas e contratações de uma conta excluída</td><td>Até 5 anos, sem nome nem contato, para defesa em eventuais disputas (prazos do Código de Defesa do Consumidor e do Código Civil).</td></tr>
             <tr><td>Registros de acesso (IP, data e hora)</td><td>12 meses (o Marco Civil exige no mínimo 6); depois o IP é apagado.</td></tr>
             <tr><td>Planejamento de visitante que não criou conta</td><td>90 dias sem uso.</td></tr>
+            <tr><td>Página do evento, convidados, respostas, fotos e presentes informados</td><td>Até o anfitrião apagar a página ou excluir a conta; de qualquer forma, apagados 12 meses após a data da festa (ou 12 meses sem alteração, se a página não tiver data).</td></tr>
+            <tr><td>Mensagens entre a equipe e o fornecedor</td><td>Enquanto a conta do fornecedor existir; apagadas ao excluir a conta.</td></tr>
             <tr><td>Códigos e links enviados por e-mail</td><td>Valem 15 a 30 minutos; os registros são apagados em 30 dias.</td></tr>
             <tr><td>Sessão de login</td><td>Até 30 dias ou até você sair.</td></tr>
             <tr><td>Cópias de segurança do banco</td><td>Pelo prazo de restauração do provedor (até 30 dias).</td></tr>
