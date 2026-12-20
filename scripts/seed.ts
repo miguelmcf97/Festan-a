@@ -10,6 +10,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { normalizeDbUrl } from "../src/lib/db-url";
 import * as s from "../src/server/db/schema";
+import { providerMunicipalities } from "../src/server/services/br-cities";
+import { haversineKm } from "../src/lib/geo";
 
 const PRODUCTION = process.env.APP_ENV === "production";
 // Em produção só existe o modo --if-empty (usado no build da Netlify), e ele nunca cria dados demo.
@@ -198,7 +200,8 @@ async function main() {
     "audit_logs", "notifications", "transactions", "complaints", "reviews", "bookings", "proposals", "quote_messages",
     "quote_requests", "ai_messages", "ai_conversations", "plan_items", "event_plans", "events", "availability",
     "portfolio_items", "services", "provider_service_areas", "provider_categories", "providers", "categories",
-    "locations", "sessions", "users", "platform_settings", "provider_media", "rate_limits",
+    "locations", "sessions", "users", "platform_settings", "provider_media", "rate_limits", "provider_coverage",
+    "provider_admin_messages", "gift_contributions", "event_gifts", "event_guests", "event_site_media", "event_sites",
   ].join(", ")} CASCADE`);
 
   const { locs, cats } = await insertReference();
@@ -226,6 +229,7 @@ async function main() {
         ownerId: owner.id, slug: slug(name), tradeName: name, docType: i % 3 === 0 ? "CPF" : "CNPJ",
         document: i % 3 === 0 ? "00000000000" : "00000000000000", responsibleName: owner.name, email: `contato${i}@planfest.demo`,
         phone: "(21) 90000-0000", locationId: locs[li].id, serviceRadiusKm: radius,
+        cep: "20000000", addressLine: "Endereço de demonstração", addressNumber: "S/N",
         description: DESCRIPTIONS[slugs[0]] ?? pitch, shortPitch: pitch, coverTone: tone,
         priceMin: pmin != null ? R(pmin) : null, priceMax: pmax != null ? R(pmax) : null, priceNote: note,
         minGuests: ming, maxGuests: maxg, status: "APPROVED", verification: verified ? "VERIFIED" : "UNVERIFIED",
@@ -233,6 +237,9 @@ async function main() {
       })
       .returning();
     created.push(prov);
+    // cidades atendidas (demo): municípios do RJ a até `radius` km da base, sempre incluindo a cidade da base
+    const cover = providerMunicipalities().filter((m) => m.name === locs[li].city || haversineKm(locs[li], m) <= radius);
+    await db.insert(s.providerCoverage).values(cover.map((m) => ({ providerId: prov.id, ibgeCode: m.ibge, city: m.name, uf: m.uf })));
     await db.insert(s.providerCategories).values(slugs.map((cs) => ({ providerId: prov.id, categoryId: catBySlug.get(cs)!.id })));
     await db.insert(s.services).values(
       slugs.map((cs) => ({

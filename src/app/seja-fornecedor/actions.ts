@@ -16,6 +16,7 @@ import { LIMITS, rateLimit } from "@/server/security/rate-limit";
 import { emailEnabled } from "@/server/email";
 import { TERMS_VERSION } from "@/lib/legal";
 import { sendVerificationCode } from "@/server/services/email-tokens";
+import { ADDRESS_ERRORS_EN, parseAddress, parseCoverage, saveCoverage } from "@/server/services/provider-profile";
 
 const schema = z
   .object({
@@ -26,7 +27,6 @@ const schema = z
     tradeName: z.string().trim().min(2, "Informe o nome da empresa").max(80),
     docType: z.enum(["CPF", "CNPJ"]),
     document: z.string().trim(),
-    serviceRadiusKm: z.coerce.number().int().min(1).max(150),
     description: z.string().trim().min(30, "Conte um pouco mais sobre seu trabalho (mín. 30 caracteres)").max(3000),
     priceMin: z.string().optional(),
     maxGuests: z.coerce.number().int().min(0).max(5000).optional(),
@@ -51,7 +51,7 @@ export type ProviderSignupState = (NonNullable<FormState> & { next?: string }) |
 export async function providerSignupAction(_: ProviderSignupState, fd: FormData): Promise<ProviderSignupState> {
   const current = await getCurrentUser();
   const { t } = await getT();
-  const raw = Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && k !== "categoryId"));
+  const raw = Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && k !== "categoryId" && k !== "coverage"));
   const parsed = schema.safeParse(raw);
   // No cadastro escolhe-se a categoria principal; no perfil é possível atuar em até 3 (MAX_PROVIDER_CATEGORIES)
   const picked = fd.getAll("categoryId").map(String).filter(Boolean);
@@ -59,13 +59,18 @@ export async function providerSignupAction(_: ProviderSignupState, fd: FormData)
   const fieldErrors: Record<string, string> = {};
   if (!parsed.success) for (const i of parsed.error.issues) fieldErrors[String(i.path[0])] ??= t(i.message, EN_ERRORS[i.message] ?? "Check this field");
   if (!category) fieldErrors.categories = t("Escolha a categoria do seu serviço", "Choose your service category");
+  // Endereço com CEP e cidades atendidas são obrigatórios (desde 19/12/2026)
+  const addr = parseAddress(fd);
+  if (!addr.ok) for (const [k, m] of Object.entries(addr.errors)) fieldErrors[k] ??= t(m, ADDRESS_ERRORS_EN[m] ?? "Check this field");
+  const coverage = parseCoverage(fd);
+  if (!coverage.length) fieldErrors.coverage = t("Escolha pelo menos uma cidade que você atende", "Choose at least one city you serve");
   if (!current && !raw.password) fieldErrors.password ??= t("Crie uma senha", "Create a password");
   // Bairro e cidade livres (qualquer lugar do Brasil); a cidade é conferida na base do IBGE
   const loc = Object.keys(fieldErrors).length ? null : await resolveProviderLocation({ neighborhood: String(fd.get("neighborhood") ?? ""), city: String(fd.get("city") ?? "") });
   if (!fd.get("city")) fieldErrors.city ??= t("Informe o município", "Enter the municipality");
   if (!fd.get("neighborhood")) fieldErrors.neighborhood ??= t("Informe o bairro (ex.: Centro)", "Enter the neighborhood (e.g. Centro)");
   if (loc && !loc.ok) fieldErrors[loc.field] = t(...loc.error);
-  if (Object.keys(fieldErrors).length || !parsed.success || !category || !loc?.ok) return { fieldErrors };
+  if (Object.keys(fieldErrors).length || !parsed.success || !category || !loc?.ok || !addr.ok) return { fieldErrors };
   const d = parsed.data;
 
   const rl = await rateLimit(`provsignup:${await clientIp()}`, LIMITS.signup.limit, LIMITS.signup.windowMs);
@@ -90,13 +95,15 @@ export async function providerSignupAction(_: ProviderSignupState, fd: FormData)
     .insert(providers)
     .values({
       ownerId, slug, tradeName: d.tradeName, docType: d.docType, document: onlyDigits(d.document), responsibleName: d.responsibleName,
-      email: d.email, phone: d.phone, locationId: loc.id, serviceRadiusKm: d.serviceRadiusKm,
+      email: d.email, phone: d.phone, locationId: loc.id,
+      cep: addr.data.cep, addressLine: addr.data.addressLine, addressNumber: addr.data.addressNumber, addressComplement: addr.data.addressComplement ?? null,
       description: d.description, priceMin: reaisToCents(d.priceMin), maxGuests: d.maxGuests || null,
       coverTone: ["violet", "emerald", "amber", "teal", "sky", "rose", "orange", "indigo"][Math.floor(Math.random() * 8)],
       status: "PENDING_REVIEW",
     })
     .returning();
   await db.insert(providerCategories).values({ providerId: prov.id, categoryId: category.id });
+  await saveCoverage(db, prov.id, coverage);
   await audit(ownerId, "provider.signup", "provider", prov.id, { termsVersion: TERMS_VERSION });
   const admins = await db.query.users.findMany({ where: eq(users.role, "ADMIN"), columns: { id: true } });
   for (const a of admins) await notify(a.id, "PROVIDER_PENDING", "Novo fornecedor aguardando aprovação", d.tradeName, "/admin/fornecedores");

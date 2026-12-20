@@ -209,7 +209,11 @@ export const providers = pgTable(
     email: text("email").notNull(),
     phone: text("phone").notNull(),
     whatsapp: text("whatsapp"),
+    /** Endereço da base (privado: só o dono e a administração veem). CEP só com dígitos. */
+    cep: text("cep"),
     addressLine: text("address_line"),
+    addressNumber: text("address_number"),
+    addressComplement: text("address_complement"),
     locationId: text("location_id")
       .notNull()
       .references(() => locations.id),
@@ -262,6 +266,43 @@ export const providerServiceAreas = pgTable(
       .references(() => locations.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.providerId, t.locationId] })],
+);
+
+/**
+ * Cobertura: municípios (IBGE) que o fornecedor atende, dentro de PROVIDER_UFS.
+ * Com cobertura informada, a busca e a IA usam só ela; sem cobertura (cadastros antigos), vale o raio em km.
+ */
+export const providerCoverage = pgTable(
+  "provider_coverage",
+  {
+    providerId: text("provider_id")
+      .notNull()
+      .references(() => providers.id, { onDelete: "cascade" }),
+    ibgeCode: text("ibge_code").notNull(),
+    city: text("city").notNull(),
+    uf: text("uf").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.providerId, t.ibgeCode] }), index("provider_coverage_city_idx").on(t.ibgeCode)],
+);
+
+/**
+ * Conversa entre a administração e cada fornecedor (pendências de cadastro, verificação, avisos).
+ * fromAdmin = true: escrita pela equipe; readAt = quando o outro lado leu.
+ */
+export const providerAdminMessages = pgTable(
+  "provider_admin_messages",
+  {
+    id: id(),
+    providerId: text("provider_id")
+      .notNull()
+      .references(() => providers.id, { onDelete: "cascade" }),
+    authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
+    fromAdmin: boolean("from_admin").notNull(),
+    body: text("body").notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("provider_admin_messages_provider_idx").on(t.providerId, t.createdAt)],
 );
 
 export const services = pgTable("services", {
@@ -646,6 +687,8 @@ export const providersRelations = relations(providers, ({ one, many }) => ({
   location: one(locations, { fields: [providers.locationId], references: [locations.id] }),
   categories: many(providerCategories),
   serviceAreas: many(providerServiceAreas),
+  coverage: many(providerCoverage),
+  adminMessages: many(providerAdminMessages),
   services: many(services),
   portfolio: many(portfolioItems),
   media: many(providerMedia),
@@ -790,3 +833,174 @@ export const appMeta = pgTable("app_meta", {
   value: text("value").notNull(),
   updatedAt: updatedAt(),
 });
+
+// ───────────────────────────── Página do evento (anfitrião) ─────────────────────────────
+
+export const siteStatusEnum = pgEnum("site_status", ["DRAFT", "PUBLISHED"]);
+export const rsvpStatusEnum = pgEnum("rsvp_status", ["PENDING", "YES", "NO"]);
+/** DECLARED: o convidado informou que fez o Pix. CONFIRMED: o anfitrião confirmou o recebimento. */
+export const contributionStatusEnum = pgEnum("contribution_status", ["DECLARED", "CONFIRMED", "CANCELLED"]);
+/** Resposta "vou" de quem abriu o link da festa: o anfitrião aprova (ou não) a presença e os acompanhantes. */
+export const guestApprovalEnum = pgEnum("guest_approval", ["PENDING", "APPROVED", "DECLINED"]);
+
+/**
+ * Página do evento criada pelo cliente (anfitrião): identidade própria, convites privados por link pessoal,
+ * confirmação de presença e presentes em dinheiro via Pix DO ANFITRIÃO. A Planfest não recebe nem repassa dinheiro
+ * (sem `transactions`): os valores são informados pelos convidados e confirmados pelo anfitrião.
+ */
+export const eventSites = pgTable(
+  "event_sites",
+  {
+    id: id(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    eventId: text("event_id").references(() => events.id, { onDelete: "set null" }),
+    status: siteStatusEnum("status").notNull().default("DRAFT"),
+    title: text("title").notNull(),
+    hosts: text("hosts"),
+    story: text("story"),
+    date: date("date", { mode: "string" }),
+    time: text("time"),
+    venueName: text("venue_name"),
+    venueAddress: text("venue_address"),
+    dressCode: text("dress_code"),
+    /** Modelo de layout por tipo de festa (src/lib/site-templates.ts); `theme` = paleta do modelo. */
+    template: text("template").notNull().default("classico"),
+    theme: text("theme").notNull().default("pitanga"),
+    /** Link único da festa (/convite/{inviteToken}); trocar o token desativa o link antigo. */
+    inviteToken: text("invite_token").notNull().unique(),
+    maxCompanions: integer("max_companions").notNull().default(4),
+    /** Programação: uma linha por item ("16:00 Cerimônia"). */
+    schedule: text("schedule"),
+    /** Vídeos por link (YouTube, Vimeo, Google Drive): [{ provider, id, url }]. */
+    videos: jsonb("videos").$type<{ provider: "youtube" | "vimeo" | "drive"; id: string; url: string }[]>().notNull().default([]),
+    rsvpDeadline: date("rsvp_deadline", { mode: "string" }),
+    giftsEnabled: boolean("gifts_enabled").notNull().default(true),
+    giftsIntro: text("gifts_intro"),
+    pixKey: text("pix_key"),
+    pixName: text("pix_name"),
+    pixCity: text("pix_city"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("event_sites_owner_idx").on(t.ownerId)],
+);
+
+/** Fotos da página (capa = sortOrder 0). Mesma regra de provider_media: nunca carregar `bytes` em listagens. */
+export const eventSiteMedia = pgTable(
+  "event_site_media",
+  {
+    id: id(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => eventSites.id, { onDelete: "cascade" }),
+    contentType: text("content_type").notNull(),
+    bytes: bytea("bytes").notNull(),
+    size: integer("size").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("event_site_media_site_idx").on(t.siteId, t.sortOrder)],
+);
+
+/** Convidado: o link pessoal /convite/{token} é a única forma de ver a página publicada. */
+export const eventGuests = pgTable(
+  "event_guests",
+  {
+    id: id(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => eventSites.id, { onDelete: "cascade" }),
+    token: text("token").notNull().unique(),
+    name: text("name").notNull(),
+    groupName: text("group_name"),
+    maxCompanions: integer("max_companions").notNull().default(0),
+    rsvp: rsvpStatusEnum("rsvp").notNull().default("PENDING"),
+    /** Resposta pelo link da festa (true) ou convite cadastrado pelo anfitrião (false, já aprovado). */
+    viaLink: boolean("via_link").notNull().default(false),
+    approval: guestApprovalEnum("approval").notNull().default("PENDING"),
+    companions: integer("companions").notNull().default(0),
+    companionNames: text("companion_names"),
+    message: text("message"),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("event_guests_site_idx").on(t.siteId)],
+);
+
+export const eventGifts = pgTable(
+  "event_gifts",
+  {
+    id: id(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => eventSites.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    amount: integer("amount"), // centavos; null = valor livre
+    sortOrder: integer("sort_order").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [index("event_gifts_site_idx").on(t.siteId)],
+);
+
+export const giftContributions = pgTable(
+  "gift_contributions",
+  {
+    id: id(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => eventSites.id, { onDelete: "cascade" }),
+    giftId: text("gift_id").references(() => eventGifts.id, { onDelete: "set null" }),
+    guestId: text("guest_id").references(() => eventGuests.id, { onDelete: "set null" }),
+    guestName: text("guest_name").notNull(),
+    amount: integer("amount").notNull(), // centavos
+    message: text("message"),
+    status: contributionStatusEnum("status").notNull().default("DECLARED"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("gift_contributions_site_idx").on(t.siteId, t.status)],
+);
+
+/** Comprovante do Pix anexado pelo convidado (imagem ou PDF). Só o anfitrião vê; nunca carregar `bytes` em listagens. */
+export const contributionReceipts = pgTable("contribution_receipts", {
+  id: id(),
+  contributionId: text("contribution_id")
+    .notNull()
+    .unique()
+    .references(() => giftContributions.id, { onDelete: "cascade" }),
+  contentType: text("content_type").notNull(),
+  bytes: bytea("bytes").notNull(),
+  size: integer("size").notNull(),
+  createdAt: createdAt(),
+});
+
+export const eventSitesRelations = relations(eventSites, ({ one, many }) => ({
+  owner: one(users, { fields: [eventSites.ownerId], references: [users.id] }),
+  event: one(events, { fields: [eventSites.eventId], references: [events.id] }),
+  guests: many(eventGuests),
+  gifts: many(eventGifts),
+  contributions: many(giftContributions),
+  media: many(eventSiteMedia),
+}));
+export const eventGuestsRelations = relations(eventGuests, ({ one }) => ({ site: one(eventSites, { fields: [eventGuests.siteId], references: [eventSites.id] }) }));
+export const eventGiftsRelations = relations(eventGifts, ({ one, many }) => ({
+  site: one(eventSites, { fields: [eventGifts.siteId], references: [eventSites.id] }),
+  contributions: many(giftContributions),
+}));
+export const giftContributionsRelations = relations(giftContributions, ({ one }) => ({
+  receipt: one(contributionReceipts, { fields: [giftContributions.id], references: [contributionReceipts.contributionId] }),
+  site: one(eventSites, { fields: [giftContributions.siteId], references: [eventSites.id] }),
+  gift: one(eventGifts, { fields: [giftContributions.giftId], references: [eventGifts.id] }),
+  guest: one(eventGuests, { fields: [giftContributions.guestId], references: [eventGuests.id] }),
+}));
+export const eventSiteMediaRelations = relations(eventSiteMedia, ({ one }) => ({ site: one(eventSites, { fields: [eventSiteMedia.siteId], references: [eventSites.id] }) }));
+export const providerCoverageRelations = relations(providerCoverage, ({ one }) => ({ provider: one(providers, { fields: [providerCoverage.providerId], references: [providers.id] }) }));
+export const providerAdminMessagesRelations = relations(providerAdminMessages, ({ one }) => ({
+  provider: one(providers, { fields: [providerAdminMessages.providerId], references: [providers.id] }),
+  author: one(users, { fields: [providerAdminMessages.authorId], references: [users.id] }),
+}));

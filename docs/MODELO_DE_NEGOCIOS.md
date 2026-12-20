@@ -36,6 +36,8 @@ A Planfest precisa formar oferta (fornecedores) e demanda (clientes) ao mesmo te
 
 ## 4. Outras fontes (Fase 4+)
 
+- **Taxa sobre presentes em dinheiro da página do evento** (decisão do fundador em 19/12/2026). Hoje os presentes vão por Pix direto ao anfitrião e são gratuitos; a taxa só pode existir quando o pagamento passar por um intermediário com split (mesmo gateway da comissão). *Hipótese a validar:* 3–5% pagos pelo convidado ou descontados do anfitrião, com o valor mostrado antes do pagamento.
+
 - Anúncios patrocinados de categoria/bairro, sempre identificados.
 - Parcerias de distribuição com plataformas de lista de presentes (iCasei, Casar.com) — receita de indicação.
 - Planejamento "premium" para casamentos (cerimonialista + IA).

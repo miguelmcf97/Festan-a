@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { FileText } from "lucide-react";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { FileText, MessagesSquare } from "lucide-react";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { isValidCNPJ, isValidCPF } from "@/lib/br-docs";
 import { Flash } from "@/components/status";
 import { ScrollTabs } from "@/components/mobile-ui";
 import { Badge, Button, DemoBadge, EmptyState, PageTitle } from "@/components/ui";
 import { formatDate, maskDocument } from "@/lib/format";
+import { formatCep } from "@/lib/cep";
 import { categoryName, type T } from "@/lib/i18n";
 import { db } from "@/server/db";
-import { providerMedia, providers } from "@/server/db/schema";
+import { providerCoverage, providerMedia, providers } from "@/server/db/schema";
 import { getT } from "@/server/i18n";
 import { providerDecisionAction } from "../actions";
 
@@ -79,6 +80,11 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
         .where(and(eq(providerMedia.kind, "DOCUMENT"), inArray(providerMedia.providerId, list.map((p) => p.id))))
         .orderBy(asc(providerMedia.createdAt))
     : [];
+  // cidades atendidas por fornecedor (só a contagem)
+  const cov = list.length
+    ? await db.select({ providerId: providerCoverage.providerId, n: sql<number>`count(*)::int` }).from(providerCoverage).where(inArray(providerCoverage.providerId, list.map((p) => p.id))).groupBy(providerCoverage.providerId)
+    : [];
+  const covBy = new Map(cov.map((c) => [c.providerId, c.n]));
   const docsBy = new Map<string, typeof docs>();
   for (const d of docs) docsBy.set(d.providerId, [...(docsBy.get(d.providerId) ?? []), d]);
   const orderQs = newestFirst ? "&ordem=recentes" : "";
@@ -163,6 +169,11 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
                         )}{" "}
                         · {p.owner.email} · {p.phone}
                       </p>
+                      <p className="text-xs">
+                        {p.cep ? <span className="text-ink-soft">CEP {formatCep(p.cep)}</span> : <span className="font-medium text-[#8a5a00]">{t("Sem endereço/CEP", "No address/CEP")}</span>}
+                        {" · "}
+                        {covBy.get(p.id) ? <span className="text-ink-soft">{t(`atende ${covBy.get(p.id)} ${covBy.get(p.id) === 1 ? "cidade" : "cidades"}`, `serves ${covBy.get(p.id)} ${covBy.get(p.id) === 1 ? "city" : "cities"}`)}</span> : <span className="font-medium text-[#8a5a00]">{t("sem cidades atendidas", "no cities served")}</span>}
+                      </p>
                       {(tab.key === "verificar" || tab.key === "aprovar" || tab.key === "verificados") && (
                         <div className="mt-1.5 text-xs">
                           {docsBy.get(p.id)?.length ? (
@@ -192,6 +203,9 @@ export default async function AdminProviders({ searchParams }: { searchParams: P
                     </td>
                     <td className="px-4 py-3 max-md:mt-2 max-md:border-t max-md:!border-line max-md:!pt-3">
                       <div className="flex flex-wrap justify-end gap-2">
+                        <Link href={`/admin/mensagens/${p.id}`} aria-label={`${t("Mensagem", "Message")}: ${p.tradeName}`} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line px-3.5 text-sm font-semibold hover:border-ink">
+                          <MessagesSquare className="size-4" aria-hidden />{t("Mensagem", "Message")}
+                        </Link>
                         <Actions p={p} tab={tab.key} newestFirst={newestFirst} t={t} hasDoc={Boolean(docsBy.get(p.id)?.length)} />
                       </div>
                     </td>

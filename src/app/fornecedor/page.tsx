@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
-import { BellRing, CalendarDays, ChevronRight, Eye, Inbox, PencilLine } from "lucide-react";
+import { BellRing, CalendarDays, ChevronRight, Eye, Inbox, MessagesSquare, PencilLine } from "lucide-react";
 import { QuickAction, ScrollTabs } from "@/components/mobile-ui";
 import { QuoteStatus } from "@/components/status";
 import { Alert, Badge, EmptyState, LinkButton, PageTitle, Stars } from "@/components/ui";
@@ -14,6 +15,8 @@ import { quoteRequests } from "@/server/db/schema";
 import { getT } from "@/server/i18n";
 import { addDays, providerAgenda, summarize, todayRio } from "@/server/services/agenda";
 import { myProvider } from "@/server/services/providers";
+import { needsCompletion } from "@/server/services/provider-profile";
+import { unreadForProvider } from "@/server/services/admin-messages";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -29,6 +32,8 @@ const TABS = [
 export default async function ProviderDashboard({ searchParams }: { searchParams: Promise<{ aba?: string }> }) {
   const user = await requireUser(["PROVIDER"], "/fornecedor");
   const prov = await myProvider(user.id);
+  // Cadastro sem endereço/CEP ou sem cidades atendidas → completar primeiro (o perfil continua no catálogo)
+  if (prov && (await needsCompletion(prov))) redirect("/fornecedor/perfil?completar=1#completar");
   const { lang, t } = await getT();
   if (!prov)
     return (
@@ -51,6 +56,7 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
     providerAgenda(prov.id, today, addDays(today, 29)),
   ]);
   const agenda = summarize(next30);
+  const unreadTeam = await unreadForProvider(prov.id);
   const nextClosed = next30.filter((d) => d.state === "CLOSED" || d.state === "RESERVED").slice(0, 3);
   const tab = TABS.find((x) => x.key === aba) ?? TABS[0];
   const list = all.filter((q) => tab.statuses.includes(q.status));
@@ -82,10 +88,18 @@ export default async function ProviderDashboard({ searchParams }: { searchParams
           <div className="hidden flex-wrap gap-2 md:flex">
             <LinkButton href={`/fornecedores/${prov.slug}`} variant="outline" size="sm">{t("Ver perfil público", "View public profile")}</LinkButton>
             <LinkButton href="/fornecedor/agenda" variant="outline" size="sm"><CalendarDays className="size-4" aria-hidden /> {t("Agenda", "Calendar")}</LinkButton>
+            <LinkButton href="/fornecedor/mensagens" variant="outline" size="sm"><MessagesSquare className="size-4" aria-hidden /> {t("Equipe Planfest", "Planfest team")}</LinkButton>
             <LinkButton href="/fornecedor/perfil" variant="dark" size="sm">{t("Editar perfil e serviços", "Edit profile and services")}</LinkButton>
           </div>
         }
       />
+      {unreadTeam > 0 && (
+        <Link href="/fornecedor/mensagens" className="mb-4 flex items-center gap-3 rounded-2xl border border-pitanga bg-pitanga-soft p-4 text-pitanga-dark hover:bg-white">
+          <MessagesSquare className="size-5 shrink-0" aria-hidden />
+          <span className="flex-1 font-semibold">{t(`A equipe Planfest enviou ${unreadTeam === 1 ? "uma mensagem" : `${unreadTeam} mensagens`} sobre o seu cadastro.`, `The Planfest team sent you ${unreadTeam === 1 ? "a message" : `${unreadTeam} messages`} about your profile.`)}</span>
+          <span className="text-sm font-semibold underline">{t("Ler e responder", "Read and reply")}</span>
+        </Link>
+      )}
       {prov.status === "PENDING_REVIEW" && (
         <div className="mb-6">
           <Alert tone="warn">{t("Seu cadastro está em análise pela equipe Planfest. Assim que for aprovado, seu perfil aparece no catálogo e nas recomendações da IA.", "Your sign-up is being reviewed by the Planfest team. Once approved, your profile shows up in the catalog and in the AI's recommendations.")}</Alert>

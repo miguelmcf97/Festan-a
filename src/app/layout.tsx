@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Bell } from "lucide-react";
 import { dashboardFor, getCurrentUser } from "@/server/auth";
 import { after } from "next/server";
+import { headers } from "next/headers";
 import { processBookingReminders } from "@/server/services/quotes";
 import { navBadges } from "@/server/services/nav-badges";
 import { AppNav } from "@/components/app-nav";
@@ -44,6 +45,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Prazos de guarda da LGPD (no máximo uma vez por dia)
   after(() => runRetention().catch((e) => console.error("[retenção]", (e as Error).message)));
   const badges = await navBadges(user);
+  // Convite e prévia da página do evento: só o conteúdo, sem cabeçalho, rodapé e barra do app (ver src/proxy.ts)
+  const standalone = (await headers()).get("x-pf-standalone") === "1";
   const unread = badges.unread;
   // Faixa "Ambiente de demonstração": só enquanto existirem dados demo (e nunca em produção).
   // Depois de Administração → Lançamento → "Remover dados de demonstração", ela some sozinha.
@@ -61,6 +64,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={lang === "en" ? "en" : "pt-BR"}>
       <body className="min-h-dvh">
         <LangProvider lang={lang}>
+        {standalone ? (
+          <main id="conteudo">{children}</main>
+        ) : (
+        <>
         <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">{t("Pular para o conteúdo", "Skip to content")}</a>
         {isDemoEnv && (
           <div className="bg-maracuja px-4 py-1 text-center text-[11px] font-semibold text-ink md:py-1.5 md:text-xs">
@@ -143,6 +150,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           user={user ? { name: user.name, email: user.email } : null}
           badges={badges}
         />
+        </>
+        )}
         </LangProvider>
       </body>
     </html>

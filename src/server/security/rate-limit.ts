@@ -41,4 +41,9 @@ export const LIMITS = {
   resetEmail: { limit: 3, windowMs: 60 * 60_000 }, // pedidos de redefinição por e-mail
   resetIp: { limit: 10, windowMs: 60 * 60_000 }, // pedidos de redefinição por IP
   accountDelete: { limit: 5, windowMs: 60 * 60_000 },
+  cepLookup: { limit: 60, windowMs: 15 * 60_000 }, // consultas de CEP por IP
+  adminMessage: { limit: 60, windowMs: 60 * 60_000 }, // mensagens admin ↔ fornecedor por pessoa
+  siteWrite: { limit: 200, windowMs: 60 * 60_000 }, // alterações na página do evento por anfitrião
+  guestRsvp: { limit: 20, windowMs: 60 * 60_000 }, // respostas de convite por IP
+  guestGift: { limit: 20, windowMs: 60 * 60_000 }, // presentes informados por IP
 } as const;

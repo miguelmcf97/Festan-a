@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
-import { CalendarDays, ChevronRight, MapPin, MessageCircleQuestion, ReceiptText, Users } from "lucide-react";
+import { CalendarDays, CalendarHeart, ChevronRight, MapPin, MessageCircleQuestion, ReceiptText, Users } from "lucide-react";
 import { Flash, QuoteStatus } from "@/components/status";
 import { EmptyState, LinkButton, PageTitle } from "@/components/ui";
 import { eventDateLabel, eventTypeLabel, formatBRL, locationLabel } from "@/lib/format";
@@ -38,6 +38,15 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
     <div className="mx-auto max-w-5xl px-4 pt-5 md:pt-8">
       <Flash {...sp} />
       <PageTitle title={`${t("Olá", "Hi")}, ${user.name.split(" ")[0]}`} subtitle={t("Suas festas, pedidos de orçamento e contratações.", "Your parties, quote requests and bookings.")} actions={<div className="hidden md:block"><LinkButton href="/planejar">{t("Planejar nova festa", "Plan a new party")}</LinkButton></div>} />
+
+      <Link href="/painel/paginas" className="mb-6 flex items-center gap-4 rounded-2xl border border-line p-4 hover:border-ink">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-maracuja-soft text-ink"><CalendarHeart className="size-5" aria-hidden /></span>
+        <span className="flex-1">
+          <span className="block font-bold">{t("Página do evento e convites", "Event page and invitations")}</span>
+          <span className="block text-sm text-ink-soft">{t("Fotos, história, confirmação de presença e presentes por Pix, num só lugar.", "Photos, story, RSVPs and Pix gifts, all in one place.")}</span>
+        </span>
+        <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
+      </Link>
 
       {todo.length > 0 && (
         <section className="mb-6 md:hidden" aria-labelledby="todo-title">
@@ -90,6 +99,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                   </div>
                   <div className="grid w-full grid-cols-1 gap-2 empty:hidden sm:flex sm:w-auto sm:flex-wrap">
                     {convByEvent.get(e.id) && <LinkButton href={`/planejar?c=${convByEvent.get(e.id)}`} variant="outline" size="sm">{t("Abrir planejamento", "Open plan")}</LinkButton>}
+                    <LinkButton href={`/painel/paginas?evento=${e.id}`} variant="outline" size="sm">{t("Criar página do evento", "Create event page")}</LinkButton>
                     {proposals > 1 && <LinkButton href={`/painel/eventos/${e.id}`} variant="dark" size="sm">{t(`Comparar ${proposals} propostas`, `Compare ${proposals} proposals`)}</LinkButton>}
                   </div>
                 </div>

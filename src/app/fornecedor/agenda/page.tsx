@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -10,6 +11,7 @@ import { requireUser } from "@/server/auth";
 import { getT } from "@/server/i18n";
 import { addDays, monthBounds, providerAgenda, summarize, todayRio, type AgendaDay, type DayState } from "@/server/services/agenda";
 import { myProvider } from "@/server/services/providers";
+import { needsCompletion } from "@/server/services/provider-profile";
 import { blockRangeAction, toggleDateAction } from "../actions";
 import { BackLink } from "@/components/mobile-ui";
 
@@ -30,6 +32,8 @@ const CELL: Record<DayState, string> = {
 export default async function ProviderAgenda({ searchParams }: { searchParams: Promise<{ mes?: string; ok?: string; erro?: string }> }) {
   const user = await requireUser(["PROVIDER"], "/fornecedor/agenda");
   const prov = await myProvider(user.id);
+  // Cadastro sem endereço/CEP ou sem cidades atendidas → completar primeiro (o perfil continua no catálogo)
+  if (prov && (await needsCompletion(prov))) redirect("/fornecedor/perfil?completar=1#completar");
   const { lang, t } = await getT();
   if (!prov)
     return (

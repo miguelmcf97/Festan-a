@@ -10,6 +10,9 @@ import { availability, providerCategories, providerMedia, providers, services } 
 import { getActiveCategories } from "@/server/services/catalog-cache";
 import { addDays, todayRio } from "@/server/services/agenda";
 import { getT } from "@/server/i18n";
+import { LIMITS, rateLimit } from "@/server/security/rate-limit";
+import { postAdminThreadMessage } from "@/server/services/admin-messages";
+import { ADDRESS_ERRORS_EN, parseAddress, parseCoverage, saveCoverage } from "@/server/services/provider-profile";
 import { MAX_PROVIDER_CATEGORIES, myProvider } from "@/server/services/providers";
 import { resolveProviderLocation } from "@/server/services/locations";
 import {
@@ -114,7 +117,6 @@ const profileSchema = z.object({
   description: z.string().trim().min(30, "Descrição muito curta (mín. 30 caracteres)").max(3000),
   phone: z.string().trim().min(8).max(20),
   email: z.string().trim().email(),
-  serviceRadiusKm: z.coerce.number().int().min(1).max(150),
   minGuests: z.coerce.number().int().min(0).max(5000).optional(),
   maxGuests: z.coerce.number().int().min(0).max(5000).optional(),
   priceMin: z.string().optional(),
@@ -130,7 +132,15 @@ export async function updateProfileAction(_prev: { error?: string } | undefined,
   const { t } = await getT();
   let okOverride: string | undefined;
   try {
-    const d = profileSchema.parse(Object.fromEntries([...fd.entries()].filter(([, v]) => v !== "")));
+    const d = profileSchema.parse(Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && k !== "coverage" && k !== "categoryId")));
+    // Endereço com CEP e cidades atendidas (obrigatórios desde 19/12/2026)
+    const addr = parseAddress(fd);
+    if (!addr.ok) {
+      const m = Object.values(addr.errors)[0] as string;
+      throw new BusinessRuleError(t(m, ADDRESS_ERRORS_EN[m] ?? "Check the address"));
+    }
+    const coverage = parseCoverage(fd);
+    if (!coverage.length) throw new BusinessRuleError(t("Escolha pelo menos uma cidade que você atende", "Choose at least one city you serve"));
     // Regra: um fornecedor atua em 1 a MAX_PROVIDER_CATEGORIES categorias
     const picked = [...new Set(fd.getAll("categoryId").map(String).filter(Boolean))];
     const active = await getActiveCategories();
@@ -148,7 +158,9 @@ export async function updateProfileAction(_prev: { error?: string } | undefined,
     await db.transaction(async (tx) => {
       await tx.update(providers).set({
         tradeName: d.tradeName, shortPitch: d.shortPitch ?? null, description: d.description, phone: d.phone,
-        email: d.email, locationId: loc.id, serviceRadiusKm: d.serviceRadiusKm, minGuests: d.minGuests || null, maxGuests: d.maxGuests || null,
+        email: d.email, locationId: loc.id,
+        cep: addr.data.cep, addressLine: addr.data.addressLine, addressNumber: addr.data.addressNumber, addressComplement: addr.data.addressComplement ?? null,
+        minGuests: d.minGuests || null, maxGuests: d.maxGuests || null,
         priceMin: reaisToCents(d.priceMin), priceMax: reaisToCents(d.priceMax), priceNote: d.priceNote ?? null,
       }).where(eq(providers.id, prov.id));
       if (removed.length) {
@@ -157,6 +169,7 @@ export async function updateProfileAction(_prev: { error?: string } | undefined,
         await tx.update(services).set({ active: false }).where(and(eq(services.providerId, prov.id), notInArray(services.categoryId, chosenIds)));
       }
       if (added.length) await tx.insert(providerCategories).values(added.map((categoryId) => ({ providerId: prov.id, categoryId }))).onConflictDoNothing();
+      await saveCoverage(tx, prov.id, coverage);
     });
     await audit(u.id, "provider.update", "provider", prov.id, removed.length || added.length ? { categories: chosen.map((c) => c.slug) } : undefined);
     if (removed.length) okOverride = t("Perfil atualizado. Serviços das categorias retiradas foram desativados.", "Profile updated. Services from the removed categories were deactivated.");
@@ -278,4 +291,23 @@ async function runAt(back: string, fn: () => Promise<void>, okFn: () => string) 
   revalidatePath("/fornecedor/agenda");
   revalidatePath("/fornecedor");
   redirect(`${back}${back.includes("?") ? "&" : "?"}ok=${encodeURIComponent(okFn())}`);
+}
+
+// ───────────── Conversa com a equipe Planfest ─────────────
+
+export async function providerThreadMessageAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string } | undefined> {
+  const u = await requireUser(["PROVIDER"]);
+  const prov = await myProvider(u.id);
+  if (!prov) redirect("/seja-fornecedor");
+  const { t } = await getT();
+  const rl = await rateLimit(`provmsg:${u.id}`, LIMITS.adminMessage.limit, LIMITS.adminMessage.windowMs);
+  if (!rl.ok) return { error: t("Muitas mensagens em pouco tempo. Tente de novo em alguns minutos.", "Too many messages in a short time. Try again in a few minutes.") };
+  try {
+    await postAdminThreadMessage({ providerId: prov.id, authorId: u.id, fromAdmin: false, body: String(fd.get("body") ?? "") });
+  } catch (e) {
+    if (e instanceof BusinessRuleError) return { error: e.message };
+    throw e;
+  }
+  revalidatePath("/fornecedor/mensagens");
+  redirect(`/fornecedor/mensagens?ok=${encodeURIComponent("Mensagem enviada. A equipe Planfest responde por aqui.")}`);
 }
