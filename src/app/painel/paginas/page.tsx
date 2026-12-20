@@ -13,6 +13,7 @@ import { events } from "@/server/db/schema";
 import { getT } from "@/server/i18n";
 import { mySites } from "@/server/services/event-sites";
 import { createSiteAction } from "./actions";
+import { TEMPLATE_KEYS, TEMPLATES } from "@/lib/site-templates";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getT();
@@ -34,8 +35,8 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
       <h1 className="text-[1.75rem] font-bold md:mt-2 md:text-4xl">{t("Páginas de evento", "Event pages")}</h1>
       <p className="mb-5 max-w-2xl text-ink-soft">
         {t(
-          "Crie a página da sua festa com fotos, história, data e local. Envie convites pessoais, receba confirmações com acompanhantes e mensagens e aceite presentes em dinheiro por Pix, direto na sua conta.",
-          "Create your party's page with photos, story, date and venue. Send personal invitations, get RSVPs with plus-ones and messages, and accept cash gifts by Pix, straight to your account.",
+          "Crie a página da sua festa com um modelo feito para o tipo de evento, fotos, vídeos e história. Envie um único link: cada convidado informa nome e acompanhantes, você aprova, e os presentes chegam por Pix com comprovante.",
+          "Create your party page with a template made for the event type, photos, videos and story. Send a single link: each guest enters their name and plus-ones, you approve, and gifts arrive by Pix with a receipt.",
         )}
       </p>
       <Flash ok={sp.ok} erro={sp.erro} />
@@ -52,8 +53,9 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
                     <Badge tone={s.status === "PUBLISHED" ? "green" : "neutral"}>{s.status === "PUBLISHED" ? t("Publicada", "Published") : t("Rascunho", "Draft")}</Badge>
                   </span>
                   <span className="block text-sm text-ink-soft">
-                    {formatDate(s.date, lang)} · {t(`${s.stats.yes} de ${s.stats.invites} confirmados`, `${s.stats.yes} of ${s.stats.invites} confirmed`)} · {t(`${s.stats.people} pessoas`, `${s.stats.people} people`)}
-                    {s.stats.confirmed + s.stats.declared > 0 && ` · ${formatBRL(s.stats.confirmed + s.stats.declared)} ${t("em presentes", "in gifts")}`}
+                    {formatDate(s.date, lang)} · {t(`${s.stats.people} pessoas confirmadas`, `${s.stats.people} people confirmed`)}
+                    {s.stats.awaiting > 0 && ` · ${t(`${s.stats.awaiting} para aprovar`, `${s.stats.awaiting} to approve`)}`}
+                    {s.stats.received > 0 && ` · ${formatBRL(s.stats.received)} ${t("em presentes", "in gifts")}`}
                   </span>
                 </span>
                 <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />
@@ -77,6 +79,12 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
               </Select>
             </Field>
           )}
+          <Field label={t("Tipo de festa", "Party type")} htmlFor="sm" hint={t("Define o modelo da página. Dá para trocar depois.", "Sets the page template. You can change it later.")}>
+            <Select id="sm" name="template" defaultValue="">
+              <option value="">{evs.length ? t("Igual à festa planejada (ou clássico)", "Same as the planned party (or classic)") : t("Clássico", "Classic")}</option>
+              {TEMPLATE_KEYS.filter((k) => k !== "classico").map((k) => <option key={k} value={k}>{t(TEMPLATES[k].pt, TEMPLATES[k].en)}</option>)}
+            </Select>
+          </Field>
           <div className="sm:col-span-2"><Button type="submit">{t("Criar página", "Create page")}</Button></div>
         </StatefulForm>
       </Panel>

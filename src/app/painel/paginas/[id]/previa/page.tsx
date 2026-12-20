@@ -8,6 +8,7 @@ import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { eventGifts, eventSiteMedia, eventSites } from "@/server/db/schema";
 import { getT } from "@/server/i18n";
+import { todayRio } from "@/server/services/agenda";
 
 export const metadata: Metadata = { title: "Prévia da página", robots: { index: false } };
 
@@ -24,11 +25,13 @@ export default async function SitePreview({ params }: { params: Promise<{ id: st
   ]);
   return (
     <>
-      <div className="sticky top-0 z-30 flex items-center justify-between gap-3 bg-ink px-4 py-2 text-sm text-white">
+      <div className="sticky top-0 z-30 h-11 flex items-center justify-between gap-3 bg-ink px-4 py-2 text-sm text-white">
         <Link href={`/painel/paginas/${id}`} className="inline-flex min-h-11 items-center gap-1.5 font-semibold"><ArrowLeft className="size-4" aria-hidden />{t("Voltar para a edição", "Back to editing")}</Link>
         <span className="text-white/80">{site.status === "PUBLISHED" ? t("Prévia · publicada", "Preview · published") : t("Prévia · rascunho", "Preview · draft")}</span>
       </div>
-      <SiteView site={site} gifts={gifts} photos={media.map((m) => `/api/paginas/midia/${m.id}`)} guest={null} rsvpOpen lang={lang} t={t} preview />
+      <div style={{ ["--pg-top" as string]: "2.75rem" }}>
+        <SiteView site={site} gifts={gifts} photos={media.map((m) => `/api/paginas/midia/${m.id}`)} guest={null} mode="preview" token={null} rsvpOpen today={todayRio()} lang={lang} t={t} />
+      </div>
     </>
   );
 }

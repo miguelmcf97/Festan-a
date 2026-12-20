@@ -4,8 +4,8 @@ import { db } from "@/server/db";
 import { eventGuests, eventSiteMedia, eventSites } from "@/server/db/schema";
 
 /**
- * GET /api/paginas/midia/{id}?t={token do convite}
- * Foto da página do evento: o anfitrião (sessão) ou um convidado com link válido de página publicada.
+ * GET /api/paginas/midia/{id}?t={token}
+ * Foto da página do evento: o anfitrião (sessão) ou quem tem o link da festa ou um link pessoal de página publicada.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -20,7 +20,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       .innerJoin(eventSites, eq(eventSites.id, eventGuests.siteId))
       .where(and(eq(eventGuests.token, token), eq(eventGuests.siteId, m.siteId), eq(eventSites.status, "PUBLISHED")))
       .limit(1);
-    allowed = g.length > 0;
+    const site = g.length ? null : await db.query.eventSites.findFirst({ where: and(eq(eventSites.id, m.siteId), eq(eventSites.inviteToken, token), eq(eventSites.status, "PUBLISHED")), columns: { id: true } });
+    allowed = g.length > 0 || Boolean(site);
   }
   if (!allowed) {
     const user = await getCurrentUser();

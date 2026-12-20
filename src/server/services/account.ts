@@ -81,7 +81,7 @@ export async function exportUserData(userId: string) {
     with: {
       guests: { columns: { token: false } },
       gifts: true,
-      contributions: true,
+      contributions: { with: { receipt: { columns: { id: true, contentType: true, size: true, createdAt: true } } } },
       media: { columns: { id: true, contentType: true, size: true, createdAt: true } },
     },
   });

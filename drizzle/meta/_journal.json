@@ -64,6 +64,13 @@
       "when": 1797690698003,
       "tag": "0008_fornecedor_endereco_mensagens_evento",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797751104052,
+      "tag": "0009_pagina_evento_link_unico",
+      "breakpoints": true
     }
   ]
 }

@@ -15,6 +15,8 @@ const securityHeaders = [
       `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
       "font-src 'self' data:",
       "connect-src 'self'",
+      // vídeos da página do evento (links do YouTube sem cookies, Vimeo e Google Drive; src/lib/video.ts)
+      "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://drive.google.com",
       "frame-ancestors 'none'",
       "form-action 'self'",
       "base-uri 'self'",
@@ -33,7 +35,11 @@ const nextConfig: NextConfig = {
   // produção quando APP_URL não foi definido. Vem da Netlify, nunca da requisição.
   env: { NETLIFY_SITE_URL: process.env.URL ?? "" },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // comprovantes do Pix (imagem ou PDF enviados por convidados): abrem isolados, sem scripts
+      { source: "/api/paginas/comprovante/:id", headers: [{ key: "Content-Security-Policy", value: "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'" }] },
+    ];
   },
 };
 

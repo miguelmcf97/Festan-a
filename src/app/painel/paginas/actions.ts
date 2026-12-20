@@ -9,7 +9,7 @@ import { db } from "@/server/db";
 import { eventSiteMedia } from "@/server/db/schema";
 import { LIMITS, rateLimit } from "@/server/security/rate-limit";
 import {
-  addGift, addGuests, createSite, deleteSite, giftSchema, mySite, parseGuestLines, pixSchema, removeGift, removeGuest, resetGuestLink,
+  addGift, addGuests, createSite, decideGuest, deleteSite, resetInviteLink, setMaxCompanions, giftSchema, mySite, parseGuestLines, pixSchema, removeGift, removeGuest, resetGuestLink,
   setContributionStatus, setPublished, siteSchema, SITE_LIMITS, updateGiftSettings, updateGuest, updateSite,
 } from "@/server/services/event-sites";
 
@@ -59,7 +59,7 @@ const ok = (path: string, msg: string) => `${path}${path.includes("?") ? "&" : "
 export async function createSiteAction(_: R, fd: FormData): Promise<R> {
   return guarded(async () => {
     const u = await host();
-    const s = await createSite(u.id, { title: String(fd.get("title") ?? ""), eventId: String(fd.get("eventId") ?? "") || null });
+    const s = await createSite(u.id, { title: String(fd.get("title") ?? ""), eventId: String(fd.get("eventId") ?? "") || null, template: String(fd.get("template") ?? "") || null });
     await audit(u.id, "site.create", "event_site", s.id);
     return ok(base(s.id, "pagina"), "Página criada. Complete as informações e publique quando quiser.");
   });
@@ -69,7 +69,10 @@ export async function updateSiteAction(_: R, fd: FormData): Promise<R> {
   return guarded(async () => {
     const u = await host();
     const id = sid(fd);
-    const d = siteSchema.parse(Object.fromEntries(["title", "hosts", "story", "date", "time", "venueName", "venueAddress", "dressCode", "theme", "rsvpDeadline"].map((k) => [k, String(fd.get(k) ?? "")])));
+    const d = siteSchema.parse({
+      ...Object.fromEntries(["title", "hosts", "story", "date", "time", "venueName", "venueAddress", "dressCode", "template", "theme", "rsvpDeadline", "schedule"].map((k) => [k, String(fd.get(k) ?? "")])),
+      videos: fd.getAll("videos").map(String),
+    });
     await updateSite(u.id, id, d);
     return ok(base(id, "pagina"), "Página salva.");
   });
@@ -201,3 +204,34 @@ export async function coverPhotoAction(fd: FormData) {
   });
 }
 
+
+export async function decideGuestAction(fd: FormData) {
+  const u = await host();
+  const id = sid(fd);
+  const decision = z.enum(["APPROVED", "DECLINED", "PENDING"]).parse(fd.get("decision"));
+  // "Para aprovar" é o filtro padrão enquanto houver pendentes; sem pendentes, a tela mostra todos
+  const filtro = String(fd.get("filtro") ?? "").replace(/^aprovar$/, "");
+  await quick(`${base(id, "convidados")}${filtro ? `&filtro=${filtro}` : ""}`, async () => {
+    const c = fd.get("companions");
+    await decideGuest(u.id, id, String(fd.get("guestId")), decision, c == null ? undefined : Number(c));
+    return decision === "APPROVED" ? "Presença aprovada." : decision === "DECLINED" ? "Presença não aprovada. O convidado vê um aviso gentil na página." : "Voltou para aguardando aprovação.";
+  });
+}
+
+export async function resetInviteLinkAction(fd: FormData) {
+  const u = await host();
+  const id = sid(fd);
+  await quick(base(id, "convidados"), async () => {
+    await resetInviteLink(u.id, id);
+    return "Link da festa trocado. Envie o novo; o antigo parou de funcionar.";
+  });
+}
+
+export async function maxCompanionsAction(fd: FormData) {
+  const u = await host();
+  const id = sid(fd);
+  await quick(base(id, "convidados"), async () => {
+    await setMaxCompanions(u.id, id, Number(fd.get("maxCompanions") ?? 0));
+    return "Limite de acompanhantes salvo.";
+  });
+}

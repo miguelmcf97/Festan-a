@@ -840,6 +840,8 @@ export const siteStatusEnum = pgEnum("site_status", ["DRAFT", "PUBLISHED"]);
 export const rsvpStatusEnum = pgEnum("rsvp_status", ["PENDING", "YES", "NO"]);
 /** DECLARED: o convidado informou que fez o Pix. CONFIRMED: o anfitrião confirmou o recebimento. */
 export const contributionStatusEnum = pgEnum("contribution_status", ["DECLARED", "CONFIRMED", "CANCELLED"]);
+/** Resposta "vou" de quem abriu o link da festa: o anfitrião aprova (ou não) a presença e os acompanhantes. */
+export const guestApprovalEnum = pgEnum("guest_approval", ["PENDING", "APPROVED", "DECLINED"]);
 
 /**
  * Página do evento criada pelo cliente (anfitrião): identidade própria, convites privados por link pessoal,
@@ -863,7 +865,16 @@ export const eventSites = pgTable(
     venueName: text("venue_name"),
     venueAddress: text("venue_address"),
     dressCode: text("dress_code"),
+    /** Modelo de layout por tipo de festa (src/lib/site-templates.ts); `theme` = paleta do modelo. */
+    template: text("template").notNull().default("classico"),
     theme: text("theme").notNull().default("pitanga"),
+    /** Link único da festa (/convite/{inviteToken}); trocar o token desativa o link antigo. */
+    inviteToken: text("invite_token").notNull().unique(),
+    maxCompanions: integer("max_companions").notNull().default(4),
+    /** Programação: uma linha por item ("16:00 Cerimônia"). */
+    schedule: text("schedule"),
+    /** Vídeos por link (YouTube, Vimeo, Google Drive): [{ provider, id, url }]. */
+    videos: jsonb("videos").$type<{ provider: "youtube" | "vimeo" | "drive"; id: string; url: string }[]>().notNull().default([]),
     rsvpDeadline: date("rsvp_deadline", { mode: "string" }),
     giftsEnabled: boolean("gifts_enabled").notNull().default(true),
     giftsIntro: text("gifts_intro"),
@@ -906,6 +917,9 @@ export const eventGuests = pgTable(
     groupName: text("group_name"),
     maxCompanions: integer("max_companions").notNull().default(0),
     rsvp: rsvpStatusEnum("rsvp").notNull().default("PENDING"),
+    /** Resposta pelo link da festa (true) ou convite cadastrado pelo anfitrião (false, já aprovado). */
+    viaLink: boolean("via_link").notNull().default(false),
+    approval: guestApprovalEnum("approval").notNull().default("PENDING"),
     companions: integer("companions").notNull().default(0),
     companionNames: text("companion_names"),
     message: text("message"),
@@ -952,6 +966,19 @@ export const giftContributions = pgTable(
   (t) => [index("gift_contributions_site_idx").on(t.siteId, t.status)],
 );
 
+/** Comprovante do Pix anexado pelo convidado (imagem ou PDF). Só o anfitrião vê; nunca carregar `bytes` em listagens. */
+export const contributionReceipts = pgTable("contribution_receipts", {
+  id: id(),
+  contributionId: text("contribution_id")
+    .notNull()
+    .unique()
+    .references(() => giftContributions.id, { onDelete: "cascade" }),
+  contentType: text("content_type").notNull(),
+  bytes: bytea("bytes").notNull(),
+  size: integer("size").notNull(),
+  createdAt: createdAt(),
+});
+
 export const eventSitesRelations = relations(eventSites, ({ one, many }) => ({
   owner: one(users, { fields: [eventSites.ownerId], references: [users.id] }),
   event: one(events, { fields: [eventSites.eventId], references: [events.id] }),
@@ -966,6 +993,7 @@ export const eventGiftsRelations = relations(eventGifts, ({ one, many }) => ({
   contributions: many(giftContributions),
 }));
 export const giftContributionsRelations = relations(giftContributions, ({ one }) => ({
+  receipt: one(contributionReceipts, { fields: [giftContributions.id], references: [contributionReceipts.contributionId] }),
   site: one(eventSites, { fields: [giftContributions.siteId], references: [eventSites.id] }),
   gift: one(eventGifts, { fields: [giftContributions.giftId], references: [eventGifts.id] }),
   guest: one(eventGuests, { fields: [giftContributions.guestId], references: [eventGuests.id] }),
