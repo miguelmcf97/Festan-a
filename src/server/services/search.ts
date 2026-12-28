@@ -2,6 +2,7 @@ import "server-only";
 import { makeT, type Lang } from "@/lib/i18n";
 import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { haversineKm } from "@/lib/geo";
+import { normPlace } from "./br-cities";
 import { plural } from "@/lib/plural";
 import { db } from "../db";
 import { getActiveCategories, getActiveLocations } from "./catalog-cache";
@@ -99,6 +100,7 @@ export async function searchProviders(p: SearchParams): Promise<SearchResult> {
       location: true,
       categories: { with: { category: true } },
       serviceAreas: true,
+      coverage: true,
       // só o id da primeira foto (os bytes ficam no banco e são servidos por /api/midia/{id})
       media: { columns: { id: true }, where: (m, { eq }) => eq(m.kind, "PHOTO"), orderBy: (m, { asc }) => [asc(m.sortOrder)], limit: 1 },
     },
@@ -127,11 +129,19 @@ export async function searchProviders(p: SearchParams): Promise<SearchResult> {
     if (target) {
       distanceKm = Math.round(haversineKm(target, r.location) * 10) / 10;
       const coversArea = r.serviceAreas.some((a) => a.locationId === target.id) || r.locationId === target.id;
-      if (!coversArea && distanceKm > r.serviceRadiusKm) {
+      // Cidades atendidas (desde 19/12/2026): com cobertura informada, vale só ela; sem cobertura, o raio em km
+      const coversCity = r.coverage.some((c) => c.uf === target.state && normPlace(c.city) === normPlace(target.city));
+      if (r.coverage.length ? !(coversArea || coversCity) : !coversArea && distanceKm > r.serviceRadiusKm) {
         excluded.outOfArea++;
         continue;
       }
-      reasons.push(coversArea ? t(`Atende ${target.name}`, `Serves ${target.name}`) : t(`A ${distanceKm.toLocaleString("pt-BR")} km, dentro do raio de atendimento`, `${distanceKm.toLocaleString("en-US")} km away, within the service radius`));
+      reasons.push(
+        coversArea
+          ? t(`Atende ${target.name}`, `Serves ${target.name}`)
+          : coversCity
+            ? t(`Atende ${target.city}`, `Serves ${target.city}`)
+            : t(`A ${distanceKm.toLocaleString("pt-BR")} km, dentro do raio de atendimento`, `${distanceKm.toLocaleString("en-US")} km away, within the service radius`),
+      );
     }
 
     if (p.date) {
@@ -174,7 +184,8 @@ export async function searchProviders(p: SearchParams): Promise<SearchResult> {
     const prior = 4.2, weight = 3;
     const bayes = r.avgRating != null ? (r.avgRating * r.reviewCount + prior * weight) / (r.reviewCount + weight) : prior - 0.3;
     const ratingScore = (bayes / 5) * 35;
-    const distScore = distanceKm == null ? 10 : Math.max(0, 20 * (1 - distanceKm / Math.max(r.serviceRadiusKm, 1)));
+    // proximidade: até 60 km da base pontua (com cobertura por cidade, o raio não limita)
+    const distScore = distanceKm == null ? 10 : Math.max(0, 20 * (1 - distanceKm / Math.max(r.coverage.length ? 60 : r.serviceRadiusKm, 1)));
     const verifiedScore = r.verification === "VERIFIED" ? 15 : 0;
     const respScore = (r.responseRate ?? 0.6) * 15;
     const priceScore = priceFit * 15;

@@ -29,6 +29,9 @@ def signup(page, *, email, trade, city, hood, doc, photos=2, with_doc=True):
     page.fill("#tn", trade); page.fill("#dc", doc)
     page.fill("#ds", "Fazemos decoração completa para festas infantis e casamentos, com montagem e desmontagem.")
     page.check("input[name=categoryId] >> nth=0")
+    # endereço com CEP e cidades atendidas (obrigatórios desde 19/12/2026; CEP_LOOKUP=off → preenchimento manual)
+    page.fill("#cep", "24220-031"); page.fill("#addr", "Rua Teste"); page.fill("#addrn", "10")
+    page.get_by_role("button", name=re.compile(r"Região Metropolitana do Rio")).click()
     page.get_by_label("Município (RJ)", exact=True).fill(city); page.get_by_label("Bairro", exact=True).fill(hood)
     if photos:
         page.set_input_files("#signup-photos", files=[{"name": f"f{i}.png", "mimeType": "image/png", "buffer": png((200, 40 * i, 80))} for i in range(photos)])

@@ -219,6 +219,22 @@ export function passwordChangedMail(to: string, name: string, lang: Lang): Mail 
   };
 }
 
+/** Aviso ao fornecedor: a equipe escreveu na conversa (o texto fica só na plataforma). */
+export function adminMessageMail(to: string, name: string, link: string): Mail {
+  const intro = `Olá, ${first(name)}! A equipe Planfest enviou uma mensagem sobre o seu cadastro.`;
+  const note = "Por segurança, o conteúdo fica só dentro da plataforma. Entre na sua conta para ler e responder.";
+  return {
+    to,
+    subject: "Nova mensagem da equipe Planfest",
+    text: `${intro.replace(/&[a-z#0-9]+;/g, "")}\n\nLer mensagem: ${link}\n\n${note}`,
+    html: layout(
+      "Nova mensagem da equipe",
+      `<p>${intro}</p><p style="margin:24px 0"><a href="${esc(link)}" style="background:#E5384F;color:#fff;text-decoration:none;padding:12px 20px;border-radius:12px;font-weight:600">Ler mensagem</a></p><p>${esc(note)}</p>`,
+      "Mensagem automática do Planfest. Responda pela plataforma.",
+    ),
+  };
+}
+
 /** Traduz os erros mais comuns do provedor em instruções (tela de Lançamento). */
 export function explainMailError(error: string): string {
   if (/534|Application-specific password required|InvalidSecondFactor/i.test(error))

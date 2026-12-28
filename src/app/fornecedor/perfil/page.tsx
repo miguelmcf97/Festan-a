@@ -4,7 +4,9 @@ import { and, asc, eq } from "drizzle-orm";
 import { CalendarDays, FileText } from "lucide-react";
 import { MediaUploader } from "@/components/media-uploader";
 import { StatefulForm } from "@/components/stateful-form";
-import { LocationFields } from "@/components/location-fields";
+import { AddressFields, CoverageFields } from "@/components/provider-address";
+import { METRO_RJ, providerMunicipalities } from "@/server/services/br-cities";
+import { coverageOf, MISSING_LABEL, providerMissing, REQUIRED_KEYS } from "@/server/services/provider-profile";
 import { locationToInputs } from "@/server/services/locations";
 import { Flash } from "@/components/status";
 import { Alert, Button, Field, Input, LinkButton, Panel, Select, Textarea } from "@/components/ui";
@@ -25,13 +27,13 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("Perfil e serviços", "Profile and services") };
 }
 
-export default async function ProviderProfile({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
+export default async function ProviderProfile({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; completar?: string }> }) {
   const user = await requireUser(["PROVIDER"], "/fornecedor/perfil");
   const p = await myProvider(user.id);
   if (!p) return null;
   const { lang, t } = await getT();
   const locIn = locationToInputs(p.location);
-  const [cats, svcs, media] = await Promise.all([
+  const [cats, svcs, media, coverage, missing] = await Promise.all([
     listActiveCategories(),
     db.query.services.findMany({ where: and(eq(services.providerId, p.id), eq(services.active, true)), with: { category: true } }),
     // sem os bytes: só o necessário para listar
@@ -40,7 +42,10 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
       .from(providerMedia)
       .where(eq(providerMedia.providerId, p.id))
       .orderBy(asc(providerMedia.sortOrder)),
+    coverageOf(p.id),
+    providerMissing(p),
   ]);
+  const requiredMissing = missing.filter((k) => REQUIRED_KEYS.includes(k));
   const sp = await searchParams;
   const mine = p.categories.map((c) => c.category);
   const mineIds = new Set(mine.map((c) => c.id));
@@ -54,7 +59,17 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
       <div className="hidden md:block"><BackLink href="/fornecedor">{t("Painel", "Dashboard")}</BackLink></div>
       <h1 className="text-[1.75rem] font-bold md:mt-2 md:text-3xl">{t("Perfil e serviços", "Profile and services")}</h1>
       <p className="mb-4 text-ink-soft max-md:text-[0.95rem] md:mb-6">{t("Quanto mais completo e atualizado, mais vezes você aparece nas recomendações da IA.", "The more complete and up to date, the more often the AI recommends you.")}</p>
-      <Flash {...sp} />
+      <Flash ok={sp.ok} erro={sp.erro} />
+      {requiredMissing.length > 0 && (
+        <div className="mb-5" id="completar">
+          <Alert tone="warn">
+            <strong>{t("Complete seu cadastro para continuar.", "Complete your profile to continue.")}</strong>{" "}
+            {t("Agora a Planfest pede o endereço da sua base com CEP e as cidades que você atende. Falta:", "Planfest now asks for your base address with CEP and the cities you serve. Missing:")}{" "}
+            {requiredMissing.map((k) => t(...MISSING_LABEL[k])).join(t(" e ", " and "))}.{" "}
+            {t("Seu perfil continua no catálogo enquanto isso.", "Your profile stays in the catalog meanwhile.")}
+          </Alert>
+        </div>
+      )}
 
       {/* Celular: atalhos para cada seção do formulário longo */}
       <nav className="sticky top-[var(--header-h)] z-20 -mx-4 mb-4 bg-white/95 px-4 py-2 backdrop-blur md:hidden" aria-label={t("Seções do perfil", "Profile sections")}>
@@ -87,8 +102,10 @@ export default async function ProviderProfile({ searchParams }: { searchParams: 
           <div className="sm:col-span-2"><Field label={t("Descrição", "Description")} htmlFor="ds"><Textarea id="ds" name="description" defaultValue={p.description} required rows={5} /></Field></div>
           <Field label={t("Telefone", "Phone")} htmlFor="ph"><Input id="ph" name="phone" defaultValue={p.phone} required /></Field>
           <Field label={t("E-mail comercial", "Business email")} htmlFor="em"><Input id="em" name="email" type="email" defaultValue={p.email} required /></Field>
-          <LocationFields defaultNeighborhood={locIn.neighborhood} defaultCity={locIn.city} />
-          <Field label={t("Raio de atendimento (km)", "Service radius (km)")} htmlFor="rk"><Input id="rk" name="serviceRadiusKm" type="number" min={1} max={150} defaultValue={p.serviceRadiusKm} /></Field>
+          <div className="sm:col-span-2 border-t border-line pt-4"><h3 className="font-bold">{t("Endereço da sua base", "Your base address")}</h3><p className="text-xs text-ink-soft">{t("Rua, número e CEP ficam só com você e a equipe Planfest. No catálogo aparecem bairro e município.", "Street, number and CEP are seen only by you and the Planfest team. The catalog shows neighborhood and city.")}</p></div>
+          <AddressFields defaults={{ cep: p.cep, addressLine: p.addressLine, addressNumber: p.addressNumber, addressComplement: p.addressComplement, city: locIn.city, neighborhood: locIn.neighborhood }} />
+          <CoverageFields municipalities={providerMunicipalities().map((m) => ({ ibge: m.ibge, name: m.name }))} metro={METRO_RJ} defaults={coverage.map((c) => c.ibgeCode)} />
+          <div className="sm:col-span-2 border-t border-line pt-4"><h3 className="font-bold">{t("Capacidade e preços", "Capacity and prices")}</h3></div>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t("Mín. convidados", "Min. guests")} htmlFor="mg"><Input id="mg" name="minGuests" type="number" min={0} defaultValue={p.minGuests ?? ""} /></Field>
             <Field label={t("Máx. convidados", "Max. guests")} htmlFor="xg"><Input id="xg" name="maxGuests" type="number" min={0} defaultValue={p.maxGuests ?? ""} /></Field>

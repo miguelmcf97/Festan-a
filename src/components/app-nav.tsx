@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Rocket,
   UserCog,
-  BadgeCheck, Bell, CalendarDays, Camera, ChevronRight, ClipboardList, FileText, House, Inbox, LayoutDashboard, LogIn, LogOut, Menu,
+  BadgeCheck, Bell, CalendarDays, CalendarHeart, Camera, ChevronRight, ClipboardList, FileText, House, Inbox, LayoutDashboard, LogIn, LogOut, Menu, MessagesSquare,
   PartyPopper, Search, Shapes, ShieldCheck, Sparkles, Star, Store, UserPlus, UserRound, Users, type LucideIcon,
 } from "lucide-react";
 import type { Lang } from "@/lib/i18n";
@@ -14,7 +14,7 @@ import { useLang } from "./i18n-client";
 import { ResponsiveSheet, SheetTrigger } from "./mobile-sheet";
 
 export type NavRole = "ANON" | "CONSUMER" | "PROVIDER" | "ADMIN";
-type Badges = { unread: number; todo: number; approvals: number; moderation: number };
+type Badges = { unread: number; todo: number; approvals: number; moderation: number; messages: number };
 type Tab = { href: string; label: string; icon: LucideIcon; match: (path: string) => boolean; badge?: number; featured?: boolean };
 type MenuItem = { href: string; label: string; icon: LucideIcon; hint?: string; badge?: number };
 
@@ -58,6 +58,7 @@ export function AppNav({ role, lang, user, badges }: { role: NavRole; lang: Lang
   const menu: MenuItem[] =
     role === "PROVIDER"
       ? [
+          { href: "/fornecedor/mensagens", label: t("Mensagens da equipe Planfest", "Messages from the Planfest team"), icon: MessagesSquare, hint: t("Pendências do cadastro e avisos", "Profile follow-ups and notices"), badge: badges.messages },
           { href: "/fornecedor/perfil#fotos", label: t("Fotos do trabalho", "Work photos"), icon: Camera },
           { href: "/fornecedor/perfil#servicos", label: t("Serviços e preços", "Services and prices"), icon: FileText },
           { href: "/fornecedor?aba=reservas", label: t("Reservas e contratações", "Reservations and bookings"), icon: CalendarDays },
@@ -66,6 +67,7 @@ export function AppNav({ role, lang, user, badges }: { role: NavRole; lang: Lang
         ]
       : role === "ADMIN"
         ? [
+            { href: "/admin/mensagens", label: t("Mensagens com fornecedores", "Messages with vendors"), icon: MessagesSquare, hint: t("Pendências de cadastro", "Profile follow-ups"), badge: badges.messages },
             { href: "/admin/avaliacoes", label: t("Avaliações", "Reviews"), icon: Star, hint: t("Moderar antes de publicar", "Moderate before publishing") },
             { href: "/admin/usuarios", label: t("Reclamações", "Complaints"), icon: ShieldCheck, badge: badges.moderation },
             { href: "/admin/categorias", label: t("Categorias", "Categories"), icon: Shapes },
@@ -78,6 +80,7 @@ export function AppNav({ role, lang, user, badges }: { role: NavRole; lang: Lang
           ? [
               { href: "/notificacoes", label: t("Notificações", "Notifications"), icon: Bell, badge: badges.unread },
               { href: "/painel", label: t("Pedidos e propostas", "Requests and proposals"), icon: Inbox, badge: badges.todo },
+              { href: "/painel/paginas", label: t("Página do evento e convites", "Event page and invitations"), icon: CalendarHeart, hint: t("Confirmações e presentes por Pix", "RSVPs and Pix gifts") },
               { href: "/seja-fornecedor", label: t("Cadastrar minha empresa", "List my business"), icon: Store },
               { href: "/conta", label: t("Minha conta e meus dados", "My account and data"), icon: UserCog },
             ]
@@ -85,7 +88,7 @@ export function AppNav({ role, lang, user, badges }: { role: NavRole; lang: Lang
               { href: "/seja-fornecedor", label: t("Para fornecedores", "For vendors"), icon: Store, hint: t("Receba pedidos de orçamento", "Get quote requests") },
             ];
 
-  const moreBadge = role === "ADMIN" ? badges.moderation : role === "CONSUMER" ? badges.unread : 0;
+  const moreBadge = role === "ADMIN" ? badges.moderation + badges.messages : role === "CONSUMER" ? badges.unread : role === "PROVIDER" ? badges.messages : 0;
   const roleLabel = role === "ADMIN" ? t("Administrador", "Admin") : role === "PROVIDER" ? t("Fornecedor", "Vendor") : t("Cliente", "Customer");
   const inMoreSection = !tabs.some((x) => x.match(path)) && menu.some((m) => under(path, m.href.split(/[?#]/)[0]));
 

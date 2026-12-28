@@ -168,6 +168,8 @@ with sync_playwright() as p:
     p9.fill("#tn", f"Doces da Ana {R}"); p9.fill("#dc", cnpj())
     p9.fill("#ds", "Doces finos e bolos decorados para festas infantis, casamentos e aniversários no Rio.")
     p9.check("input[name=categoryId] >> nth=0")
+    p9.fill("#cep", "24220-031"); p9.fill("#addr", "Rua Gavião Peixoto"); p9.fill("#addrn", "10")
+    p9.get_by_role("button", name=re.compile(r"Região Metropolitana do Rio")).click()
     p9.get_by_label("Município (RJ)", exact=True).fill("Niterói"); p9.get_by_label("Bairro", exact=True).fill("Icaraí")
     p9.check("input[name=consent]"); p9.get_by_role("button", name="Enviar cadastro para análise").click()
     p9.wait_for_url(re.compile(r"/confirmar-email\?next=(%2F|/)fornecedor"), timeout=20000)

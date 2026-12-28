@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/server/auth";
 import { myProvider } from "@/server/services/providers";
 import { listActiveCategories } from "@/server/services/search";
 import { ProviderSignupForm } from "./signup-form";
+import { METRO_RJ, providerMunicipalities } from "@/server/services/br-cities";
 import { getT } from "@/server/i18n";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -52,6 +53,8 @@ export default async function SejaFornecedor() {
             <ProviderSignupForm
               categories={cats.map((c) => ({ id: c.id, slug: c.slug, name: c.name, group: c.group }))}
               loggedIn={Boolean(user)}
+              municipalities={providerMunicipalities().map((m) => ({ ibge: m.ibge, name: m.name }))}
+              metro={METRO_RJ}
             />
           )}
         </div>

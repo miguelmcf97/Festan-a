@@ -13,7 +13,9 @@ import { invalidateCatalogCache } from "@/server/services/catalog-cache";
 import { notify, refreshProviderMetrics } from "@/server/services/quotes";
 import { purgeDemoData } from "@/server/services/demo-data";
 import { explainMailError, sendMailDetailed, testMail } from "@/server/email";
-import { rateLimit } from "@/server/security/rate-limit";
+import { LIMITS, rateLimit } from "@/server/security/rate-limit";
+import { postAdminThreadMessage } from "@/server/services/admin-messages";
+import { BusinessRuleError } from "@/lib/quote-rules";
 
 const s = z.string().min(1);
 function done(path: string, msg: string): never {
@@ -203,4 +205,24 @@ export async function sendTestEmailAction() {
   await audit(admin.id, "email.test", "platform", "email", { ok: r.ok });
   if (!r.ok) fail("/admin/lancamento", `O envio falhou. ${explainMailError(r.error)} (Detalhe: ${r.error.slice(0, 120)})`);
   done("/admin/lancamento", `E-mail de teste enviado para ${admin.email}. Confira a caixa de entrada e o spam.`);
+}
+
+// ───────────── Conversa com o fornecedor ─────────────
+
+/** Devolve { error } (o texto continua no formulário); no sucesso volta para a conversa. */
+export async function adminThreadMessageAction(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string } | undefined> {
+  const admin = await requireUser(["ADMIN"]);
+  const { t } = await getT();
+  const providerId = String(fd.get("providerId") ?? "");
+  const rl = await rateLimit(`adminmsg:${admin.id}`, LIMITS.adminMessage.limit, LIMITS.adminMessage.windowMs);
+  if (!rl.ok) return { error: t("Muitas mensagens em pouco tempo. Tente de novo em alguns minutos.", "Too many messages in a short time. Try again in a few minutes.") };
+  try {
+    await postAdminThreadMessage({ providerId, authorId: admin.id, fromAdmin: true, body: String(fd.get("body") ?? "") });
+  } catch (e) {
+    if (e instanceof BusinessRuleError) return { error: e.message };
+    throw e;
+  }
+  await audit(admin.id, "provider.admin_message", "provider", providerId);
+  revalidatePath("/admin/mensagens");
+  redirect(`/admin/mensagens/${providerId}?ok=${encodeURIComponent("Mensagem enviada. O fornecedor foi avisado.")}`);
 }
