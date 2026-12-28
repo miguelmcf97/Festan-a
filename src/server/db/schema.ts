@@ -873,8 +873,6 @@ export const eventSites = pgTable(
     maxCompanions: integer("max_companions").notNull().default(4),
     /** Programação: uma linha por item ("16:00 Cerimônia"). */
     schedule: text("schedule"),
-    /** Vídeos por link (YouTube, Vimeo, Google Drive): [{ provider, id, url }]. */
-    videos: jsonb("videos").$type<{ provider: "youtube" | "vimeo" | "drive"; id: string; url: string }[]>().notNull().default([]),
     rsvpDeadline: date("rsvp_deadline", { mode: "string" }),
     giftsEnabled: boolean("gifts_enabled").notNull().default(true),
     giftsIntro: text("gifts_intro"),

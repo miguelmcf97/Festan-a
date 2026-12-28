@@ -4,7 +4,6 @@ import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { BusinessRuleError } from "@/lib/quote-rules";
 import { normalizePixKey } from "@/lib/pix";
-import { MAX_VIDEOS, parseVideoUrl, type VideoRef } from "@/lib/video";
 import { paletteOf, TEMPLATE_KEYS, templateForEventType, templateOf, type TemplateKey } from "@/lib/site-templates";
 import { reaisToCents } from "@/lib/format";
 import { db } from "../db";
@@ -84,21 +83,14 @@ export const siteSchema = z.object({
   template: z.enum(TEMPLATE_KEYS as [TemplateKey, ...TemplateKey[]]).default("classico"),
   theme: z.string().max(20).default(""),
   schedule: text(1500),
-  videos: z.array(z.string().max(300)).max(MAX_VIDEOS, `Até ${MAX_VIDEOS} vídeos.`).default([]),
   rsvpDeadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Prazo inválido").optional().or(z.literal("")).transform((v) => v || null),
 });
 
 export async function updateSite(ownerId: string, siteId: string, data: z.infer<typeof siteSchema>) {
   await mySite(ownerId, siteId);
   if (data.rsvpDeadline && data.date && data.rsvpDeadline > data.date) throw new BusinessRuleError("O prazo para confirmar presença precisa ser antes da data da festa.");
-  const videos: VideoRef[] = [];
-  for (const raw of data.videos.map((v) => v.trim()).filter(Boolean)) {
-    const v = parseVideoUrl(raw);
-    if (!v) throw new BusinessRuleError(`Não reconhecemos o vídeo "${raw.slice(0, 60)}". Use um link do YouTube, Vimeo ou Google Drive.`);
-    if (!videos.some((x) => x.provider === v.provider && x.id === v.id)) videos.push(v);
-  }
   const theme = paletteOf(templateOf(data.template), data.theme).key;
-  await db.update(eventSites).set({ ...data, theme, videos }).where(eq(eventSites.id, siteId));
+  await db.update(eventSites).set({ ...data, theme }).where(eq(eventSites.id, siteId));
 }
 
 /** Troca o link da festa (se foi parar onde não devia). O antigo para de funcionar; os links pessoais continuam. */

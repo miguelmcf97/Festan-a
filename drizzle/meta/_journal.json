@@ -71,6 +71,13 @@
       "when": 1797751104052,
       "tag": "0009_pagina_evento_link_unico",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798479116067,
+      "tag": "0010_remove_videos_pagina",
+      "breakpoints": true
     }
   ]
 }

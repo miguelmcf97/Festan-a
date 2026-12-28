@@ -15,8 +15,6 @@ const securityHeaders = [
       `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
       "font-src 'self' data:",
       "connect-src 'self'",
-      // vídeos da página do evento (links do YouTube sem cookies, Vimeo e Google Drive; src/lib/video.ts)
-      "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://drive.google.com",
       "frame-ancestors 'none'",
       "form-action 'self'",
       "base-uri 'self'",

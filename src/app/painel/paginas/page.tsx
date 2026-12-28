@@ -35,8 +35,8 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
       <h1 className="text-[1.75rem] font-bold md:mt-2 md:text-4xl">{t("Páginas de evento", "Event pages")}</h1>
       <p className="mb-5 max-w-2xl text-ink-soft">
         {t(
-          "Crie a página da sua festa com um modelo feito para o tipo de evento, fotos, vídeos e história. Envie um único link: cada convidado informa nome e acompanhantes, você aprova, e os presentes chegam por Pix com comprovante.",
-          "Create your party page with a template made for the event type, photos, videos and story. Send a single link: each guest enters their name and plus-ones, you approve, and gifts arrive by Pix with a receipt.",
+          "Crie a página da sua festa com um modelo feito para o tipo de evento, fotos e história. Envie um único link: cada convidado informa nome e acompanhantes, você aprova, e os presentes chegam por Pix com comprovante.",
+          "Create your party page with a template made for the event type, photos and story. Send a single link: each guest enters their name and plus-ones, you approve, and gifts arrive by Pix with a receipt.",
         )}
       </p>
       <Flash ok={sp.ok} erro={sp.erro} />

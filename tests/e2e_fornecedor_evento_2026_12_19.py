@@ -95,6 +95,13 @@ with sync_playwright() as p:
     hp.wait_for_url(re.compile(r"/painel/paginas/[^/?]+\?aba=pagina"))
     site_id = re.search(r"/painel/paginas/([^/?]+)", hp.url).group(1)
     assert sql(f"select template || ':' || theme from event_sites where id = '{site_id}'") == "casamento:marfim"; ok("página criada com o modelo de casamento (paleta marfim)")
+    # fotos sempre à vista: primeira coisa da aba Página, no Painel e aviso na prévia
+    assert hp.locator("h2").first.inner_text() == "Fotos da página" and hp.get_by_text("Adicionar fotos").is_visible()
+    assert hp.get_by_text(re.compile("vídeo", re.I)).count() == 0
+    hp.goto(f"{B}/painel/paginas/{site_id}"); expect(hp.get_by_role("heading", name="Fotos da página")).to_be_visible()
+    hp.goto(f"{B}/painel/paginas/{site_id}/previa"); expect(hp.get_by_text("Sua página ainda não tem fotos.", exact=False)).to_be_visible()
+    hp.get_by_role("link", name="Adicionar fotos").click(); hp.wait_for_url(re.compile(r"aba=pagina")); expect(hp.get_by_text("Adicionar fotos")).to_be_visible()
+    ok("fotos sempre à vista: topo da aba Página, Painel e aviso na prévia; nenhum campo de vídeo")
     hp.get_by_role("button", name="Publicar página").click(); hp.wait_for_url(re.compile("erro="))
     expect(hp.get_by_text(re.compile("Para publicar, falta: data, local"))).to_be_visible(); ok("publicar exige data e local")
     hp.goto(f"{B}/painel/paginas/{site_id}?aba=pagina")
@@ -103,14 +110,9 @@ with sync_playwright() as p:
     hp.fill("#vn", "Casa Jardim"); hp.fill("#va", "Estrada das Furnas, 100 - Alto da Boa Vista, Rio de Janeiro")
     hp.fill("#hi", "Nos conhecemos na faculdade e, dez anos depois, vamos dizer sim!")
     hp.fill("#pg", "16:00 Cerimônia\n17:30 Coquetel\n19:00 Jantar e festa")
-    hp.fill("#vd0", "https://exemplo.com/video.mp4")
-    hp.get_by_role("button", name="Salvar página").click()
-    expect(hp.get_by_text(re.compile("Não reconhecemos o vídeo"))).to_be_visible()
-    assert hp.input_value("#ho") == "Ana & Pedro"; ok("link de vídeo inválido recusado sem perder o formulário")
-    hp.fill("#vd0", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"); hp.fill("#vd1", "https://vimeo.com/76979871")
     hp.get_by_role("button", name="Salvar página").click(); hp.wait_for_url(re.compile("ok="))
-    assert sql(f"select theme || ':' || jsonb_array_length(videos) from event_sites where id = '{site_id}'") == "salvia:2"; ok("paleta sálvia, programação e 2 vídeos salvos")
-    hp.set_input_files("#site-photos", files=[{"name": "capa.png", "mimeType": "image/png", "buffer": png()}, {"name": "f2.png", "mimeType": "image/png", "buffer": png(rgb=(111, 132, 97))}])
+    assert sql(f"select theme from event_sites where id = '{site_id}'") == "salvia"; ok("paleta sálvia e programação salvas")
+    hp.set_input_files("[data-testid=site-photos]", files=[{"name": "capa.png", "mimeType": "image/png", "buffer": png()}, {"name": "f2.png", "mimeType": "image/png", "buffer": png(rgb=(111, 132, 97))}])
     expect(hp.locator("img[src^='/api/paginas/midia/']")).to_have_count(2, timeout=20000); ok("2 fotos enviadas (capa + galeria)")
 
     hp.goto(f"{B}/painel/paginas/{site_id}?aba=presentes")
@@ -131,13 +133,13 @@ with sync_playwright() as p:
     # convidada pelo link da festa (celular)
     resp = g.goto(f"{B}/convite/{invite}")
     assert resp.headers.get("x-robots-tag", "").startswith("noindex") and resp.headers.get("referrer-policy") == "no-referrer"
-    assert "frame-src https://www.youtube-nocookie.com" in resp.headers.get("content-security-policy", "")
+    assert "youtube" not in resp.headers.get("content-security-policy", "")
     expect(g.get_by_role("heading", name="Ana & Pedro", level=1)).to_be_visible()
     expect(g.get_by_text("Vamos nos casar")).to_be_visible()
     assert g.evaluate("getComputedStyle(document.querySelector('h1')).fontFamily").startswith('"Great Vibes"'), "nomes em letra cursiva"
-    assert g.locator("iframe[src^='https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ']").count() == 1 and g.locator("iframe[src^='https://player.vimeo.com/video/76979871']").count() == 1
+    assert g.locator("iframe").count() == 0
     expect(g.get_by_text("Coquetel")).to_be_visible()
-    assert g.locator("nav[aria-label='Navegação principal']").count() == 0; ok("convite: modelo casamento (cursiva), programação, vídeos sem cookies, sem barra do app, sem indexação")
+    assert g.locator("nav[aria-label='Navegação principal']").count() == 0; ok("convite: modelo casamento (cursiva), programação, sem vídeos, sem barra do app, sem indexação")
     r = g.request.get(f"{B}" + g.locator("header img").first.get_attribute("src")); assert r.status == 200
     r = g.request.get(f"{B}" + g.locator("header img").first.get_attribute("src").split("?")[0]); assert r.status == 404; ok("foto abre com o link da festa e não sem ele")
     g.screenshot(path=f"{S}/convite-casamento-mobile.png", full_page=True)

@@ -28,7 +28,6 @@ export type SiteTemplate = {
     schedule: Copy;
     venue: Copy;
     photos: Copy;
-    videos: Copy;
     rsvp: Copy;
     rsvpIntro: Copy;
     gifts: Copy;
@@ -73,7 +72,6 @@ export const TEMPLATES = {
       schedule: { pt: "Programação", en: "Schedule" },
       venue: { pt: "Cerimônia e recepção", en: "Ceremony and reception" },
       photos: { pt: "Nossos momentos", en: "Our moments" },
-      videos: { pt: "Para assistir", en: "Watch" },
       rsvp: { pt: "Confirme sua presença", en: "Kindly reply" },
       rsvpIntro: { pt: "Vamos amar celebrar com você. Conte se vem e com quem.", en: "We'd love to celebrate with you. Let us know if you're coming and with whom." },
       gifts: { pt: "Lista de presentes", en: "Gift registry" },
@@ -106,7 +104,6 @@ export const TEMPLATES = {
       schedule: { pt: "Programação", en: "Schedule" },
       venue: { pt: "Onde vai ser", en: "Where" },
       photos: { pt: "Fotos", en: "Photos" },
-      videos: { pt: "Vídeos", en: "Videos" },
       rsvp: { pt: "Confirme sua presença", en: "RSVP" },
       rsvpIntro: { pt: "Essa noite só fica completa com você. Me conta se vem!", en: "The night is only complete with you. Let me know if you're coming!" },
       gifts: { pt: "Presentes", en: "Gifts" },
@@ -138,7 +135,6 @@ export const TEMPLATES = {
       schedule: { pt: "O que vai ter", en: "What's happening" },
       venue: { pt: "Onde é a festa", en: "Where's the party" },
       photos: { pt: "Fotos", en: "Photos" },
-      videos: { pt: "Vídeos", en: "Videos" },
       rsvp: { pt: "Vem brincar com a gente?", en: "Coming to play?" },
       rsvpIntro: { pt: "Conta pra gente se vem e quantas pessoas trazer.", en: "Let us know if you're coming and how many people you'll bring." },
       gifts: { pt: "Presentes", en: "Gifts" },
@@ -170,7 +166,6 @@ export const TEMPLATES = {
       schedule: { pt: "Programação", en: "Schedule" },
       venue: { pt: "Onde vai ser", en: "Where" },
       photos: { pt: "Fotos", en: "Photos" },
-      videos: { pt: "Vídeos", en: "Videos" },
       rsvp: { pt: "Confirme sua presença", en: "RSVP" },
       rsvpIntro: { pt: "Queremos você com a gente nesse dia. Conte se vem!", en: "We want you with us on this day. Let us know if you're coming!" },
       gifts: { pt: "Presentes para o bebê", en: "Gifts for the baby" },
@@ -202,7 +197,6 @@ export const TEMPLATES = {
       schedule: { pt: "Programação", en: "Schedule" },
       venue: { pt: "Onde", en: "Where" },
       photos: { pt: "Fotos", en: "Photos" },
-      videos: { pt: "Vídeos", en: "Videos" },
       rsvp: { pt: "Você vem?", en: "Are you coming?" },
       rsvpIntro: { pt: "Confirme sua presença e diga quem vem junto.", en: "RSVP and tell us who's coming with you." },
       gifts: { pt: "Presentes", en: "Gifts" },
@@ -233,7 +227,6 @@ export const TEMPLATES = {
       schedule: { pt: "Agenda", en: "Agenda" },
       venue: { pt: "Local", en: "Venue" },
       photos: { pt: "Fotos", en: "Photos" },
-      videos: { pt: "Vídeos", en: "Videos" },
       rsvp: { pt: "Confirme sua participação", en: "Confirm your attendance" },
       rsvpIntro: { pt: "Informe se vai participar e se leva acompanhantes.", en: "Let us know if you'll attend and if you're bringing anyone." },
       gifts: { pt: "Contribuições", en: "Contributions" },
@@ -266,7 +259,6 @@ export const TEMPLATES = {
       schedule: { pt: "Programação", en: "Schedule" },
       venue: { pt: "Local", en: "Venue" },
       photos: { pt: "Fotos", en: "Photos" },
-      videos: { pt: "Vídeos", en: "Videos" },
       rsvp: { pt: "Confirme sua presença", en: "RSVP" },
       rsvpIntro: { pt: "Conte se você vem e com quem.", en: "Let us know if you're coming and with whom." },
       gifts: { pt: "Presentes", en: "Gifts" },

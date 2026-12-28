@@ -61,7 +61,7 @@ export async function createSiteAction(_: R, fd: FormData): Promise<R> {
     const u = await host();
     const s = await createSite(u.id, { title: String(fd.get("title") ?? ""), eventId: String(fd.get("eventId") ?? "") || null, template: String(fd.get("template") ?? "") || null });
     await audit(u.id, "site.create", "event_site", s.id);
-    return ok(base(s.id, "pagina"), "Página criada. Complete as informações e publique quando quiser.");
+    return ok(base(s.id, "pagina"), "Página criada. Comece pelas fotos e complete as informações.");
   });
 }
 
@@ -69,10 +69,7 @@ export async function updateSiteAction(_: R, fd: FormData): Promise<R> {
   return guarded(async () => {
     const u = await host();
     const id = sid(fd);
-    const d = siteSchema.parse({
-      ...Object.fromEntries(["title", "hosts", "story", "date", "time", "venueName", "venueAddress", "dressCode", "template", "theme", "rsvpDeadline", "schedule"].map((k) => [k, String(fd.get(k) ?? "")])),
-      videos: fd.getAll("videos").map(String),
-    });
+    const d = siteSchema.parse(Object.fromEntries(["title", "hosts", "story", "date", "time", "venueName", "venueAddress", "dressCode", "template", "theme", "rsvpDeadline", "schedule"].map((k) => [k, String(fd.get(k) ?? "")])));
     await updateSite(u.id, id, d);
     return ok(base(id, "pagina"), "Página salva.");
   });

@@ -86,7 +86,7 @@ const EN: Record<string, string> = {
   "Muitos envios seguidos. Aguarde alguns minutos.": "Too many submissions in a row. Wait a few minutes.",
   "Não foi possível enviar agora. Tente de novo.": "Could not send right now. Try again.",
   "Informe o valor": "Enter the amount",
-  "Página criada. Complete as informações e publique quando quiser.": "Page created. Fill in the details and publish whenever you like.",
+  "Página criada. Comece pelas fotos e complete as informações.": "Page created. Start with the photos and fill in the details.",
   "Página salva.": "Page saved.",
   "Presentes salvos.": "Gifts saved.",
   "Presente adicionado.": "Gift added.",

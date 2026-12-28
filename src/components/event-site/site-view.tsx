@@ -5,14 +5,13 @@ import type { GuestResult } from "@/app/convite/[token]/actions";
 import { formatDate } from "@/lib/format";
 import type { Lang, T } from "@/lib/i18n";
 import { paletteOf, templateOf, type SiteTemplate } from "@/lib/site-templates";
-import { embedUrl, type VideoRef } from "@/lib/video";
 import { GiftPix } from "./gift-pix";
 import { Divider, HeroDecor, Wave } from "./ornaments";
 import { RsvpForm, type RsvpGuest } from "./rsvp-form";
 
 export type SiteForView = {
   id: string; title: string; hosts: string | null; story: string | null; date: string | null; time: string | null; venueName: string | null; venueAddress: string | null;
-  dressCode: string | null; template: string; theme: string; schedule: string | null; videos: VideoRef[]; maxCompanions: number; rsvpDeadline: string | null;
+  dressCode: string | null; template: string; theme: string; schedule: string | null; maxCompanions: number; rsvpDeadline: string | null;
   giftsEnabled: boolean; giftsIntro: string | null; pixKey: string | null; pixName: string | null; pixCity: string | null;
 };
 
@@ -92,7 +91,6 @@ export function SiteView({
     site.story ? { id: "historia", label: c("story") } : null,
     items.length ? { id: "programacao", label: c("schedule") } : null,
     gallery.length ? { id: "fotos", label: c("photos") } : null,
-    site.videos.length ? { id: "videos", label: c("videos") } : null,
     { id: "presenca", label: t("Presença", "RSVP") },
     showGifts ? { id: "presentes", label: c("gifts") } : null,
   ].filter(Boolean) as { id: string; label: string }[];
@@ -289,27 +287,6 @@ export function SiteView({
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={src} alt={t(`Foto ${i + 2}`, `Photo ${i + 2}`)} loading="lazy" className="w-full transition duration-300 hover:scale-[1.03]" />
                   </a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {site.videos.length > 0 && (
-          <section aria-labelledby="videos" className="scroll-mt-16">
-            {heading("videos", c("videos"))}
-            <ul className="space-y-5">
-              {site.videos.map((v, i) => (
-                <li key={`${v.provider}-${v.id}`} className={`${card} overflow-hidden`}>
-                  <iframe
-                    src={embedUrl(v)}
-                    title={t(`Vídeo ${i + 1} de ${site.title}`, `Video ${i + 1} of ${site.title}`)}
-                    className="aspect-video w-full"
-                    loading="lazy"
-                    allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                    allowFullScreen
-                    referrerPolicy="strict-origin-when-cross-origin"
-                  />
                 </li>
               ))}
             </ul>

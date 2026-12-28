@@ -15,7 +15,6 @@ import { Alert, Badge, Button, EmptyState, Field, Input, LinkButton, Panel, Sele
 import { formatBRL, formatDate, formatDateTime } from "@/lib/format";
 import type { Lang, T } from "@/lib/i18n";
 import { templateOf } from "@/lib/site-templates";
-import { MAX_VIDEOS } from "@/lib/video";
 import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { contributionReceipts, eventGifts, eventGuests, eventSiteMedia, eventSites, giftContributions } from "@/server/db/schema";
@@ -134,7 +133,7 @@ async function Overview({ site, stats, link, lang, t }: { site: Site; stats: Sta
   return (
     <div className="space-y-6">
       {site.status === "DRAFT" && (
-        <Alert tone="info">{t("A página está em rascunho: o link ainda não abre. Escolha o modelo, complete a página e clique em Publicar página.", "The page is a draft: the link doesn't open yet. Pick a template, fill in the page and click Publish page.")}</Alert>
+        <Alert tone="info">{t("A página está em rascunho: o link ainda não abre. Coloque as fotos, escolha o modelo, complete a página e clique em Publicar página.", "The page is a draft: the link doesn't open yet. Add photos, pick a template, fill in the page and click Publish page.")}</Alert>
       )}
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map((c) => (
@@ -148,6 +147,7 @@ async function Overview({ site, stats, link, lang, t }: { site: Site; stats: Sta
           </li>
         ))}
       </ul>
+      <PhotosPanel siteId={site.id} photos={await sitePhotos(site.id)} t={t} compact />
       <LinkCard site={site} link={link} lang={lang} t={t} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel>
@@ -191,12 +191,13 @@ function ContributionBadge({ status, t }: { status: "DECLARED" | "CONFIRMED" | "
 }
 
 async function PageTab({ site, t }: { site: Site; t: T }) {
-  const photos = await db.select({ id: eventSiteMedia.id }).from(eventSiteMedia).where(eq(eventSiteMedia.siteId, site.id)).orderBy(asc(eventSiteMedia.sortOrder));
-  const videos = [...site.videos.map((v) => v.url), ...Array(MAX_VIDEOS).fill("")].slice(0, MAX_VIDEOS);
+  const photos = await sitePhotos(site.id);
   return (
     <div className="space-y-6">
+      <PhotosPanel siteId={site.id} photos={photos} t={t} />
+
       <Panel>
-        <h2 className="text-xl font-bold">{t("Modelo, informações e vídeos", "Template, details and videos")}</h2>
+        <h2 className="text-xl font-bold">{t("Modelo e informações", "Template and details")}</h2>
         <StatefulForm action={updateSiteAction} className="mt-4 grid gap-4 sm:grid-cols-2">
           <input type="hidden" name="siteId" value={site.id} />
           <TemplatePicker template={site.template} theme={site.theme} sample={site.hosts || site.title} />
@@ -217,47 +218,8 @@ async function PageTab({ site, t }: { site: Site; t: T }) {
               <Textarea id="pg" name="schedule" rows={4} maxLength={1500} defaultValue={site.schedule ?? ""} placeholder={"16:00 Cerimônia\n17:30 Recepção\n20:00 Bolo e parabéns"} />
             </Field>
           </div>
-          <fieldset className="sm:col-span-2">
-            <legend className="text-sm font-semibold">{t("Vídeos (opcional)", "Videos (optional)")}</legend>
-            <p className="text-xs text-ink-soft">
-              {t(
-                `Cole até ${MAX_VIDEOS} links do YouTube, Vimeo ou Google Drive. Dica: no YouTube use "Não listado"; no Drive, "Qualquer pessoa com o link". O vídeo aparece na página para quem tem o convite.`,
-                `Paste up to ${MAX_VIDEOS} YouTube, Vimeo or Google Drive links. Tip: on YouTube use "Unlisted"; on Drive, "Anyone with the link". The video shows on the page for invitation holders.`,
-              )}
-            </p>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {videos.map((v, i) => (
-                <div key={i}>
-                  <label htmlFor={`vd${i}`} className="sr-only">{t(`Link do vídeo ${i + 1}`, `Video link ${i + 1}`)}</label>
-                  <Input id={`vd${i}`} name="videos" type="url" inputMode="url" defaultValue={v} placeholder={i === 0 ? "https://youtu.be/…" : ""} />
-                </div>
-              ))}
-            </div>
-          </fieldset>
           <div className="sm:col-span-2"><Button type="submit">{t("Salvar página", "Save page")}</Button></div>
         </StatefulForm>
-      </Panel>
-
-      <Panel>
-        <h2 className="text-xl font-bold">{t("Fotos", "Photos")}</h2>
-        <p className="text-sm text-ink-soft">{t(`Até ${SITE_LIMITS.photos} fotos. A primeira vira a capa da abertura; as outras formam a galeria. Só quem tem o link do convite vê.`, `Up to ${SITE_LIMITS.photos} photos. The first is the opening cover; the rest form the gallery. Only invitation holders see them.`)}</p>
-        <ul className="mt-3 flex flex-wrap gap-3">
-          {photos.map((p, i) => (
-            <li key={p.id} className="w-28">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/api/paginas/midia/${p.id}`} alt={t(`Foto ${i + 1}`, `Photo ${i + 1}`)} className="size-28 rounded-xl border border-line object-cover" />
-              <div className="mt-1 flex flex-wrap gap-x-2 text-xs">
-                {i === 0 ? (
-                  <span className="font-semibold">{t("Capa", "Cover")}</span>
-                ) : (
-                  <form action={coverPhotoAction}><input type="hidden" name="siteId" value={site.id} /><input type="hidden" name="mediaId" value={p.id} /><button className="min-h-8 font-semibold underline">{t("Usar como capa", "Make cover")}</button></form>
-                )}
-                <form action={removeSitePhotoAction}><input type="hidden" name="siteId" value={site.id} /><input type="hidden" name="mediaId" value={p.id} /><button className="min-h-8 font-semibold text-pitanga-dark underline" aria-label={t(`Remover foto ${i + 1}`, `Remove photo ${i + 1}`)}>{t("Remover", "Remove")}</button></form>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-3"><SitePhotoUploader siteId={site.id} disabled={photos.length >= SITE_LIMITS.photos} /></div>
       </Panel>
 
       <Panel>
@@ -269,6 +231,58 @@ async function PageTab({ site, t }: { site: Site; t: T }) {
         </form>
       </Panel>
     </div>
+  );
+}
+
+const sitePhotos = (siteId: string) =>
+  db.select({ id: eventSiteMedia.id }).from(eventSiteMedia).where(eq(eventSiteMedia.siteId, siteId)).orderBy(asc(eventSiteMedia.sortOrder));
+
+/**
+ * Fotos sempre à vista: no topo da aba Página e no Painel. A primeira é a capa da abertura.
+ * `compact` mostra só as miniaturas e o botão (Painel).
+ */
+function PhotosPanel({ siteId, photos, t, compact = false }: { siteId: string; photos: { id: string }[]; t: T; compact?: boolean }) {
+  const full = photos.length >= SITE_LIMITS.photos;
+  return (
+    <Panel>
+      <div id="fotos" className="scroll-mt-24">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-xl font-bold">{t("Fotos da página", "Page photos")}</h2>
+          <span className="text-sm text-ink-soft">{photos.length}/{SITE_LIMITS.photos}</span>
+        </div>
+        <p className="text-sm text-ink-soft">
+          {photos.length === 0
+            ? t("Comece pela foto de capa: ela abre o convite. Depois, as outras formam a galeria.", "Start with the cover photo: it opens the invitation. The others form the gallery.")
+            : t("A primeira é a capa da abertura; as outras formam a galeria. Só quem tem o link do convite vê.", "The first is the opening cover; the rest form the gallery. Only invitation holders see them.")}
+        </p>
+        <div className="mt-4">
+          <SitePhotoUploader siteId={siteId} remaining={SITE_LIMITS.photos - photos.length} />
+        </div>
+        {full && <p className="mt-2 text-sm font-semibold text-[#8a5a00]">{t(`Limite de ${SITE_LIMITS.photos} fotos. Remova uma para colocar outra.`, `Limit of ${SITE_LIMITS.photos} photos. Remove one to add another.`)}</p>}
+        {photos.length > 0 && (
+          <ul className="mt-4 flex flex-wrap gap-3">
+            {photos.map((p, i) => (
+              <li key={p.id} className={compact ? "w-20" : "w-28"}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/api/paginas/midia/${p.id}`} alt={t(`Foto ${i + 1}`, `Photo ${i + 1}`)} className={`${compact ? "size-20" : "size-28"} rounded-xl border border-line object-cover`} />
+                {i === 0 && <span className="mt-1 block text-xs font-semibold">{t("Capa", "Cover")}</span>}
+                {!compact && (
+                  <div className="mt-1 flex flex-wrap gap-x-2 text-xs">
+                    {i > 0 && (
+                      <form action={coverPhotoAction}><input type="hidden" name="siteId" value={siteId} /><input type="hidden" name="mediaId" value={p.id} /><button className="min-h-8 font-semibold underline">{t("Usar como capa", "Make cover")}</button></form>
+                    )}
+                    <form action={removeSitePhotoAction}><input type="hidden" name="siteId" value={siteId} /><input type="hidden" name="mediaId" value={p.id} /><button className="min-h-8 font-semibold text-pitanga-dark underline" aria-label={t(`Remover foto ${i + 1}`, `Remove photo ${i + 1}`)}>{t("Remover", "Remove")}</button></form>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {compact && photos.length > 0 && (
+          <Link href={`/painel/paginas/${siteId}?aba=pagina#fotos`} className="mt-3 inline-block text-sm font-semibold underline">{t("Trocar a capa ou remover fotos", "Change the cover or remove photos")}</Link>
+        )}
+      </div>
+    </Panel>
   );
 }
 

@@ -29,6 +29,12 @@ export default async function SitePreview({ params }: { params: Promise<{ id: st
         <Link href={`/painel/paginas/${id}`} className="inline-flex min-h-11 items-center gap-1.5 font-semibold"><ArrowLeft className="size-4" aria-hidden />{t("Voltar para a edição", "Back to editing")}</Link>
         <span className="text-white/80">{site.status === "PUBLISHED" ? t("Prévia · publicada", "Preview · published") : t("Prévia · rascunho", "Preview · draft")}</span>
       </div>
+      {media.length === 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-maracuja-soft px-4 py-2 text-center text-sm text-ink">
+          {t("Sua página ainda não tem fotos. A capa deixa o convite muito mais bonito.", "Your page has no photos yet. A cover makes the invitation much nicer.")}
+          <Link href={`/painel/paginas/${id}?aba=pagina#fotos`} className="inline-flex min-h-10 items-center font-semibold underline">{t("Adicionar fotos", "Add photos")}</Link>
+        </div>
+      )}
       <div style={{ ["--pg-top" as string]: "2.75rem" }}>
         <SiteView site={site} gifts={gifts} photos={media.map((m) => `/api/paginas/midia/${m.id}`)} guest={null} mode="preview" token={null} rsvpOpen today={todayRio()} lang={lang} t={t} />
       </div>
